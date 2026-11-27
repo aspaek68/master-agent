@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: master-agent
+    env: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: OLLAMA_BASE_URL
+        value: http://localhost:11434
+      - key: GROQ_API_KEY
+        sync: false

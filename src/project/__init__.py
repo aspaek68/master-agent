@@ -1,0 +1,1 @@
+"""Mode projet : cycles jusqu'à complétion, avec persistance et reprise."""

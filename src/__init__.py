@@ -1,0 +1,1 @@
+"""Master Agent — plateforme multi-agents open source."""

@@ -1,0 +1,25 @@
+version: "3.8"
+services:
+  # Ollama (LLM local)
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    volumes: [ollama_data:/root/.ollama]
+    # GPU optionnel :
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+  # Open WebUI (interface chat, optionnel)
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    ports: ["3000:8080"]
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+    volumes: [openwebui_data:/app/backend/data]
+    depends_on: [ollama]
+
+volumes:
+  ollama_data: {}
+  openwebui_data: {}

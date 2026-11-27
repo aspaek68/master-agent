@@ -1,0 +1,50 @@
+"""Agent Planificateur : décompose une requête en sous-tâches JSON."""
+from __future__ import annotations
+
+import json
+import re
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+from src.agents.base import BaseAgent
+from src.llm.router import get_llm
+
+
+class PlannerAgent(BaseAgent):
+    def __init__(self):
+        super().__init__(
+            name="planner",
+            role="brain",
+            system_prompt=(
+                "Tu es un planificateur expert. Décompose la requête utilisateur en une liste "
+                "de sous-tâches atomiques et ordonnées. Réponds UNIQUEMENT en JSON valide : "
+                '{"plan": [{"id":1,"task":"...","agent":"researcher|coder|analyst|vision|writer","depends_on":[]}]}'
+            ),
+            effort="high",
+        )
+
+    def run(self, state: dict) -> dict:
+        llm = get_llm("brain", "high")
+        msgs = [
+            SystemMessage(content=self.system_prompt),
+            HumanMessage(content=f"Requête: {state['query']}\n\nContexte mémoire: {state.get('memory','')}"),
+        ]
+        resp = llm.invoke(msgs)
+        text = resp.content if hasattr(resp, "content") else str(resp)
+        plan = self._parse(text)
+        return {"plan": plan, "messages": [AIMessage(content=text)]}
+
+    def _parse(self, text: str) -> list[dict]:
+        m = re.search(r"\{.*\}", text, re.S)
+        if not m:
+            return [{"id": 1, "task": text, "agent": "writer", "depends_on": []}]
+        valid = {"researcher", "coder", "analyst", "vision", "writer"}
+        try:
+            data = json.loads(m.group(0))
+            plan = data.get("plan", [])
+            for t in plan:
+                if t.get("agent") not in valid:
+                    t["agent"] = "writer"
+            return plan or [{"id": 1, "task": text, "agent": "writer", "depends_on": []}]
+        except Exception:
+            return [{"id": 1, "task": text, "agent": "writer", "depends_on": []}]

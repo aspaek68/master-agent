@@ -1,0 +1,47 @@
+"""Configuration centralisée via pydantic-settings + .env."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # LLM
+    ollama_base_url: str = "http://localhost:11434"
+    jan_base_url: str = "http://localhost:1337/v1"
+    lmstudio_base_url: str = "http://localhost:1234/v1"
+    groq_api_key: str = ""
+    deepseek_api_key: str = ""
+    openrouter_api_key: str = ""
+    requesty_api_key: str = ""
+    huggingface_api_key: str = ""
+
+    model_brain: str = "deepseek-r1:14b"
+    model_coder: str = "qwen2.5-coder:14b"
+    model_vision: str = "qwen2.5vl:7b"
+    model_fast: str = "llama3.2:3b"
+    model_embed: str = "nomic-embed-text"
+
+    # Mémoire
+    chroma_path: str = "./data/chroma"
+    sqlite_path: str = "./data/master.db"
+
+    # Sécurité
+    sandbox_timeout: int = 60
+    max_agent_iterations: int = 15
+    enable_human_in_loop: bool = True
+
+    # Chemins
+    root_dir: Path = Path(__file__).resolve().parents[1]
+
+    @property
+    def data_dir(self) -> Path:
+        p = self.root_dir / "data"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+
+settings = Settings()
