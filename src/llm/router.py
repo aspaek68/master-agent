@@ -55,17 +55,19 @@ def get_llm(role: str = "brain", effort: str = "high"):
         except Exception:
             pass
 
-    # 3) OpenRouter (modèles gratuits)
+    # 3) OpenRouter (modèles gratuits) — avec health check
     if getattr(settings, "openrouter_api_key", "") and effort in ("high", "xhigh", "max"):
         try:
-            from langchain_openai import ChatOpenAI
-
-            return ChatOpenAI(
-                api_key=settings.openrouter_api_key,
-                base_url="https://openrouter.ai/api/v1",
-                model="google/gemma-4-31b-it:free",
-                temperature=temp,
-            )
+            import requests
+            r = requests.get("https://openrouter.ai/api/v1/models", headers={"Authorization": f"Bearer {settings.openrouter_api_key}"}, timeout=3)
+            if r.status_code == 200:
+                from langchain_openai import ChatOpenAI
+                return ChatOpenAI(
+                    api_key=settings.openrouter_api_key,
+                    base_url="https://openrouter.ai/api/v1",
+                    model="google/gemma-4-31b-it:free",
+                    temperature=temp,
+                )
         except Exception:
             pass
 
