@@ -1,0 +1,56 @@
+"""Agent Godot : création de jeux 3D/2D avec Godot 4 (GDScript)."""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
+from src.agents.base import BaseAgent
+from src.llm.router import get_llm
+from src.tools.file_ops import write_file, read_file, list_dir, run_shell
+from src.tools.godot_tool import run_godot, create_godot_project
+
+GODOT_EXE = Path(__file__).resolve().parents[3] / "tools" / "godot.exe"
+
+
+class GodotAgent(BaseAgent):
+    def __init__(self):
+        super().__init__(
+            name="godot",
+            role="coder",
+            system_prompt=(
+                "Tu es un développeur de jeux Godot 4 expert. "
+                "Tu crées des projets Godot 4 complets avec GDScript. "
+                "Règles : utilise Godot 4.x et GDScript (jamais Godot 3). "
+                "Garde le projet lançable : project.godot, main.tscn et main.gd cohérents. "
+                "Pas d'assets externes payants : formes, couleurs, sons générés. "
+                "Vérifie les nœuds, signaux et chemins res:// après chaque modification. "
+                "Explique brièvement les changements en français. "
+                "Utilise write_file pour créer les fichiers, run_shell pour lancer Godot en mode headless."
+            ),
+            tools=[write_file, read_file, list_dir, run_shell, run_godot, create_godot_project],
+            effort="xhigh",
+        )
+
+    def run(self, state: dict) -> dict:
+        task = state.get("current_task", state["query"])
+        context = state.get("results", [])
+        ctx_str = "\n".join(context[-3:]) if context else ""
+        llm = get_llm("coder", "xhigh").bind_tools(self.tools)
+        msgs = [
+            SystemMessage(content=self.system_prompt),
+            SystemMessage(content=f"CONTEXTE:\n{ctx_str}\n\nGodot exe: {GODOT_EXE}"),
+            HumanMessage(content=task),
+        ]
+        for _ in range(15):
+            resp = llm.invoke(msgs)
+            msgs.append(resp)
+            if not getattr(resp, "tool_calls", None):
+                break
+            for tc in resp.tool_calls:
+                tool = {t.name: t for t in self.tools}[tc["name"]]
+                result = tool.invoke(tc["args"])
+                msgs.append(ToolMessage(content=str(result), tool_call_id=tc["id"]))
+        final = msgs[-1].content if hasattr(msgs[-1], "content") else str(msgs[-1])
+        return {"results": [f"[godot] {final}"], "messages": [AIMessage(content=final)]}

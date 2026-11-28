@@ -8,6 +8,8 @@ from langgraph.graph import END, StateGraph
 
 from src.agents.analyst import AnalystAgent
 from src.agents.coder import CoderAgent
+from src.agents.godot import GodotAgent
+from src.agents.modifier import ModifierAgent
 from src.agents.planner import PlannerAgent
 from src.agents.researcher import ResearcherAgent
 from src.agents.reviewer import ReviewerAgent
@@ -33,8 +35,10 @@ class MasterState(TypedDict, total=False):
 AGENTS = {
     "researcher": ResearcherAgent(),
     "coder": CoderAgent(),
+    "godot": GodotAgent(),
     "analyst": AnalystAgent(),
     "vision": VisionAgent(),
+    "modifier": ModifierAgent(),
     "writer": WriterAgent(),
     "reviewer": ReviewerAgent(),
 }

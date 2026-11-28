@@ -54,6 +54,15 @@ Pour ajouter un provider : mettre la clé dans `.env` et étendre `src/llm/route
 
 **Votre machine (32 GB RAM, GTX 970 4GB VRAM)** : les modèles 14B-27B tournent en CPU offload. Recommandé : `qwen3.8:27b` (meilleur coding) + `gemma4:31b` (meilleur vision).
 
+## Modification de modèles (Heretic)
+
+| Outil | Gratuit ? | Usage |
+|---|---|---|
+| **Heretic** ✅ | Oui (local) | Abliteration (suppression censure), anti-slop, anti-sycophancy, etc. |
+| Presets | default, terse, noslop, nosyco, nohumor, emotions, classifier, piqa | |
+
+Utilisation : `heretic --model <model> --save-directory <output>`
+
 ## Observabilité (remplacer Phoenix si indisponible)
 
 | Outil | Gratuit ? | Notes |
