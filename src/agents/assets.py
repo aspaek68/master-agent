@@ -20,7 +20,9 @@ from src.tools.ps1_tool import (
     tim_to_png,
     xa_to_wav,
 )
+from src.tools.snes_tool import extract_snes_sprites, extract_snes_tiles, inspect_snes_rom
 from src.tools.texture_tool import generate_image_sd, generate_texture, list_texture_presets
+from src.tools.upscale_tool import download_upscale_model, list_upscale_models, upscale_directory, upscale_image
 
 
 class AssetsAgent(BaseAgent):
@@ -37,6 +39,9 @@ class AssetsAgent(BaseAgent):
                 "et extraction d'assets PS1 à titre de RÉFÉRENCE uniquement "
                 "(inspect_pbp, extract_pbp, bin_to_iso, list_ps1_files, extract_ps1_file, tim_to_png, "
                 "extract_tim_from_binary, xa_to_wav). "
+                "Pour une ROM SNES : inspect_snes_rom puis extract_snes_sprites / extract_snes_tiles, "
+                "et upscale_image (Real-ESRGAN ncnn-vulkan, GPU local) pour obtenir des sprites HD neuronaux "
+                "sans aucun effet procédural. "
                 "Range les fichiers dans <projet>/textures, <projet>/audio, <projet>/models et <projet>/reference. "
                 "AVERTISSEMENT : n'intègre jamais dans un jeu distribué des assets extraits d'un titre commercial. "
                 "Avant de terminer, appelle check_asset_source sur chaque asset importé et audit_assets sur le projet ; "
@@ -51,6 +56,8 @@ class AssetsAgent(BaseAgent):
                 download_free_asset, list_free_asset_sources,
                 inspect_pbp, extract_pbp, bin_to_iso, list_ps1_files, extract_ps1_file,
                 tim_to_png, extract_tim_from_binary, xa_to_wav,
+                inspect_snes_rom, extract_snes_sprites, extract_snes_tiles,
+                upscale_image, upscale_directory, list_upscale_models, download_upscale_model,
                 check_asset_source, audit_assets,
                 read_file, write_file, list_dir,
             ],

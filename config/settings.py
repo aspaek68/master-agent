@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     blender_path: str = r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
     psxpackager_path: str = str(Path(__file__).resolve().parents[1] / "tools" / "psxpackager" / "psxpackager.exe")
     huggingface_image_model: str = "stabilityai/stable-diffusion-2-1"
+    realesrgan_path: str = str(
+        Path(__file__).resolve().parents[1] / "tools" / "realesrgan"
+        / "realesrgan-ncnn-vulkan-v0.2.0-windows" / "realesrgan-ncnn-vulkan.exe"
+    )
+    realesrgan_models_dir: str = str(Path(__file__).resolve().parents[1] / "tools" / "realesrgan" / "models")
 
     # Chemins
     root_dir: Path = Path(__file__).resolve().parents[1]

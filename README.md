@@ -15,6 +15,7 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - Assets : textures PBR procédurales, audio procédural, images (HF → Pollinations sans clé → local)
 - 3D : Blender headless (`.glb`), sculpture par displacement, heightmap → relief, import CC0
 - PS1 : PSXPackager (PBP → BIN/CUE) + pycdlib (ISO → fichiers) + décodeurs TIM/XA
+- SNES : extracteur de tuiles 4 bpp + palettes, upscaling **neuronal local** Real-ESRGAN (GPU Vulkan)
 - Légal : `check_asset_source` / `audit_assets` bloquent tout asset extrait dans le jeu livré
 
 ## Installation
@@ -37,7 +38,7 @@ Le planificateur choisit les agents et l'orchestrateur les enchaîne dans `src/o
 
 ## Pipeline de création de jeu 3D
 Voir [`docs/GAME_ASSETS.md`](docs/GAME_ASSETS.md). En résumé :
-1. `assets` : textures PBR, images, sons, modèles libres CC0 (+ références PS1 isolées)
+1. `assets` : textures PBR, images, sons, modèles libres CC0, sprites SNES upscalés (+ références isolées)
 2. `blender` : modèles `.glb`, sculpture haute densité, reliefs
 3. `godot` : scènes, GDScript, vérification `--headless --quit`, audit légal
 

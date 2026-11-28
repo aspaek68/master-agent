@@ -35,4 +35,7 @@ LIMITES COMBLÉES :
 - Détail supérieur : sculpt_model (subdivision + displacement) et heightmap_to_model (image -> relief).
 - Assets libres : list_free_asset_sources + download_free_asset (manifeste LICENSES.md) + import_free_model (.obj/.fbx/.glb).
 - Formats PS1 : tim_to_png / extract_tim_from_binary (images TIM) et xa_to_wav (audio CD-XA ADPCM).
-- Légal : check_asset_source avant tout import et audit_assets avant livraison ; rien de reference/ dans le jeu."""
+- Légal : check_asset_source avant tout import et audit_assets avant livraison ; rien de reference/ dans le jeu.
+- ROM SNES (analyse) : inspect_snes_rom -> extract_snes_sprites/extract_snes_tiles -> upscale_image
+  (Real-ESRGAN ncnn-vulkan, GPU local, x4) : vrais sprites HD neuronaux, aucun bruit procédural.
+  Le binaire et les modèles se téléchargent une fois puis tournent hors ligne."""

@@ -77,7 +77,32 @@ palettes) pour créer une œuvre originale. `check_asset_source` bloque tout fic
 `reference/` ou d'une image disque, et `audit_assets(project_dir)` scanne les `.gd/.tscn`
 avant livraison. Les agents `assets` et `godot` appellent cet audit automatiquement.
 
-## 5. Assemblage — agent `godot`
+## 5. ROM SNES → sprites HD — agent `assets` (analyse, 100 % local)
+
+Contrairement aux textures procédurales, l'upscaling est ici **neuronal** et tourne sur le PC
+(GPU Vulkan, GTX 970 testé). Le binaire Real-ESRGAN ncnn-vulkan et ses modèles (~41 Mo) sont
+téléchargés une seule fois dans `tools/realesrgan/`, puis utilisés hors ligne.
+
+```python
+inspect_snes_rom.invoke({"rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip"})
+extract_snes_sprites.invoke({"rom_path": ..., "output_dir": "monjeu/reference/snes", "limit": 8})
+upscale_image.invoke({"input_path": "monjeu/reference/snes/snes_00e000.png",
+                      "output_path": "monjeu/textures/goku_hd.png", "scale": 4,
+                      "model": "realesrgan-x4plus-anime"})
+```
+
+L'extracteur décode les tuiles **4 bpp** et les palettes **BGR555**, avec un filtre de
+cohérence spatiale qui élimine le bruit binaire (vrai sprites = pixels voisins corrélés).
+Testé sur *Dragon Ball Z - Hyper Dimension* : titre LoROM détecté, palettes et banques de
+tuiles extraites (polices, motifs), puis agrandies ×4 en 512×160.
+
+`upscale_directory` traite tout un lot en un seul appel GPU. `model` accepte
+`realesrgan-x4plus` (général) ou `realesrgan-x4plus-anime` (sprites/dessins animés).
+
+⚠️ Même règle que pour la PS1 : sprites extraits d'une ROM commerciale = **référence only**,
+ne pas les distribuer dans le jeu livré (`audit_assets` le vérifie).
+
+## 6. Assemblage — agent `godot`
 
 L'agent Godot reçoit la même aide mémoire de rendu (PBR, éclairage, WorldEnvironment,
 glow/SSAO, terrain procédural, physique de vol, IA, HUD, audio spatialisé). Il écrit
