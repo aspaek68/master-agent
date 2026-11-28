@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from config.settings import settings
 from src.llm.router import get_llm, invoke_with_retry
 from src.observability.events import emit
+from src.safety import monitor
 from src.safety.tool_registry import call_tool
 
 
@@ -118,6 +119,11 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
             else:
                 try:
                     result = call_tool(tool, tc["args"])
+                except monitor.ToolBlocked:
+                    # Un blocage du classifier ne doit jamais être transformé
+                    # en texte pour que l'agent puisse contourner la décision.
+                    emit("tool_blocked", agent=agent.name, tool=tc["name"])
+                    raise
                 except Exception as exc:
                     ok = False
                     result = f"Erreur outil {tc['name']}: {exc}"

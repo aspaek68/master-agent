@@ -45,6 +45,21 @@ class Settings(BaseSettings):
     # Orchestration P1
     max_parallel_helpers: int = 2         # helpers lead exécutés au plus en parallèle
 
+    # Orchestration P3 : tableau noir SQL partagé (self-claim, sous-tâches dynamiques)
+    board_enabled: bool = True          # False = ancien lead/helpers P1 uniquement
+    max_board_helpers: int = 6          # helpers revendiquant en parallèle (Fable : 1000, ici machine locale)
+    board_max_depth: int = 8            # profondeur max de l'arbre de sous-tâches
+    board_sql_timeout: float = 5.0      # limite d'une requête SQL partagée
+    board_max_rows: int = 200
+    board_max_bytes: int = 262_144      # 256 KiB en local (pas de contexte 1M)
+    board_max_attempts: int = 3         # un helper ne retry pas indéfiniment
+
+    # Sécurité P4 : isolation par agent, classifier temps réel, monitor hors-ligne
+    agent_sandbox_enabled: bool = True  # conteneur dédié par helper quand un shell est demandé
+    agent_sandbox_image: str = "python:3.12-slim"
+    monitor_enabled: bool = True        # classifier local sur chaque appel d'outil
+    monitor_block_on: str = "helper"    # "helper" = on retire l'agent, "team" = on arrête tout
+
     # Routeur LLM P2 (local-first, cache de santé, circuit-breaker)
     llm_local_first: bool = True          # False = ancien ordre cloud-first
     llm_provider_order: list[str] = ["ollama", "jan", "lmstudio", "groq", "deepseek", "openrouter", "requesty", "huggingface"]

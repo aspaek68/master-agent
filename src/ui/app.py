@@ -12,6 +12,7 @@ import streamlit as st
 from config.settings import settings
 from src.observability.events import tail_events
 from src.orchestrator.graph import graph_checkpoint_info, run_master, run_master_stream
+from src.safety import monitor
 
 st.set_page_config(page_title="Master Agent", page_icon="🧠", layout="wide")
 st.title("🧠 Master Agent — inspiré de Claude Fable 5.2")
@@ -38,6 +39,19 @@ with st.sidebar:
     revision_budget = st.number_input("Révisions max", min_value=0, max_value=5, value=2)
     helpers = st.number_input("Helpers lead en parallèle", min_value=2, max_value=4, value=2)
     settings.max_parallel_helpers = int(helpers)
+    st.caption("Orchestration P3 / surveillance P4")
+    settings.board_enabled = st.checkbox(
+        "Tableau noir (self-claim)", value=True,
+        help="Les helpers revendiquent et découpent les tâches sans attendre le lead.",
+    )
+    settings.max_board_helpers = int(st.number_input(
+        "Helpers auto-revendiqués", min_value=2, max_value=12, value=6,
+    ))
+    settings.monitor_enabled = st.checkbox(
+        "Classifier des outils", value=True,
+        help="Bloque les commandes de sortie de sandbox et le tampering du journal.",
+    )
+    settings.monitor_block_on = st.selectbox("Sur blocage", ["helper", "team"], index=0)
     budget_kwargs = {
         "max_wall_time": wall_minutes * 60,
         "max_tokens": token_budget,
@@ -137,13 +151,18 @@ with tab_evidence:
     st.json(state.get("visual_validation", {}) or {})
     st.subheader("Artifacts")
     st.json(state.get("artifacts", []) or [])
-    st.subheader("Graphe de preuves (claims)")
+    st.subheader("Tableau noir partagé (P3)")
     try:
         from src.orchestrator.graph import memory
 
+        st.code(memory.board_context(thread_id, n=12) or "(vide)", language="text")
+        st.subheader("Graphe de preuves (claims)")
         st.json(memory.get_claims(thread_id, n=20))
     except Exception as exc:
-        st.caption(f"Claims indisponibles : {exc}")
+        st.caption(f"Tableau noir indisponible : {exc}")
+    st.subheader("Audit monitor (P4)")
+    st.json(monitor.audit_run(thread_id))
 
 st.divider()
-st.caption("Modèles: Groq (gratuit) + Ollama local. 100% open source. Checkpoints SQLite et timeline locale.")
+st.caption("Modèles: Groq (gratuit) + Ollama local. 100% open source. "
+           "Checkpoints SQLite, tableau noir, timeline locale et sandbox Docker.")

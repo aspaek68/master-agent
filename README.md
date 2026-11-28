@@ -6,7 +6,7 @@ Plateforme multi-agents open source visant à se rapprocher des capacités de Cl
 (reasoning profond, orchestration de sous-agents, mémoire longue, vision, coding continu)
 avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender.
 
-⚠️ Écart actuel (28/11/2026) après le **P2** : plan typé, budget, validation visuelle + verifiers, checkpoints SQLite avec reprise réelle, graphe de preuves, lead/helpers bornés, timeline JSONL, routeur LLM local-first avec circuit-breaker, registre d'outils + HITL et sandbox Docker obligatoire. Reste un écart avec Fable 5.2 (1000+ sous-agents, sessions de plusieurs jours, classifiers). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
+⚠️ Écart actuel (28/11/2026) après le **P3/P4** : plan typé, budget, validation visuelle + verifiers, checkpoints SQLite avec reprise réelle, graphe de preuves, **tableau noir SQL partagé avec self-claim et arbre de sous-tâches dynamique**, timeline JSONL, routeur LLM local-first avec circuit-breaker, registre d'outils + HITL, sandbox Docker obligatoire, **conteneur dédié par helper, classifier des appels d'outils et monitor hors-ligne**. Reste un écart avec Fable 5.2 (1000+ agents, sessions de plusieurs jours, classifier LLM, contexte 1M). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
 
 ## Stack
 - LLM local : Ollama (DeepSeek-R1, Qwen 3.8, Gemma 4 vision)
@@ -35,6 +35,17 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - **Sandbox Docker obligatoire** pour `run_python` (`docker_required=True`, plus de fallback local silencieux).
 - **Registre d'outils** : niveau de risque + audit JSONL + HITL sur les outils `high` en `run_master_hitl` (`tool_approver` surchargeable). Heretic reste opt-in.
 - **Verifiers** : audio/code/scène agrégés dans `visual_validation.verifiers` ; un artifact manquant est `skipped`, pas une erreur.
+
+## Orchestration P3 — auto-organisation
+- **Tableau noir SQL** (`src/memory/structured.py`) : tables `announce`, `assign`, `notes`, `subtasks`, `landed`, inspirées du harness Fable 5.2. Le lead publie ses ordres une fois ; les helpers lisent, annoncent, revendiquent et déposent leur travail.
+- **Self-claim atomique** : `claim_subtask` utilise une seule transaction `UPDATE … WHERE status='open' AND claimed_by=''` ; un échec remet la tâche en attente, un blocage la retire. Plusieurs helpers travaillent sur des tâches distinctes sans dépendre du lead.
+- **Arbre de sous-tâches** : `board_subtask(parent_id=…)` permet à n'importe quel helper de découper une tâche trop grosse (profondeur plafonnée, `board_max_depth`). `sql_shared` donne une lecture SQL bornée aux agents.
+- **Retour au plan** : une sous-tâche accomplie marque la tâche d'origine comme exécutée ; le mode P1 reste disponible avec `board_enabled=false`.
+
+## Sécurité P4 — isolation et surveillance
+- **Un conteneur par helper** : `run_isolated_shell` crée un Docker dédié, `--network none`, UID 65534, `--read-only`, capabilities supprimées, identité taguée. `docker_required=true` interdit tout repli local silencieux ; les conteneurs sont détruits en fin de run.
+- **Classifier temps réel** : chaque appel d'outil est vérifié avant exécution (`src/safety/monitor.py`) : tentative `sudo`, `--privileged`, montage racine, contournement du HITL, tampering du journal/checkpoints, réseau, SQL destructif. Un blocage lève `ToolBlocked`, retire le helper (`monitor_block_on=helper`) ou arrête l'équipe (`team`).
+- **Monitor hors-ligne** : `monitor.audit_run(thread_id)` relit `data/events.jsonl` et résume blocs, refus HITL et erreurs de nœud.
 
 Reprendre un run ou un projet :
 
@@ -93,8 +104,11 @@ Prompt conseillé : « Recrée <jeu> en prototype 2.5HD jouable à la manette. R
 python scripts/run_full_game_test.py
 ```
 
-Le script lance le multi-agent, chronomètre chaque agent, puis dépose
-`DBZ_HyperDimension_2_5D.exe` sur le bureau. Les temps détaillés sont dans
+Le script lance le multi-agent, chronomètre chaque agent et exporte dans
+`%TEMP%\dbz_2_5d_smoke\` : **le prototype livré sur le bureau n'est jamais
+écrasé**. La capture Mesen sélectionne la plus grande frame de combat, donc un
+run n'est pas bit-à-bit reproductible. Pour régénérer volontairement le livrable,
+passer `--live` (opt-in explicite). Les temps détaillés sont dans
 `%TEMP%\opencode\dbz_timings.json`.
 
 ## Cas d'usage
@@ -104,6 +118,6 @@ Le script lance le multi-agent, chronomètre chaque agent, puis dépose
 - Modification de modèles LLM avec Heretic (opt-in explicite)
 
 ## Licence
-MIT — tout est open source. Les outils externes intégrés conservent leur propre licence.
+MIT — voir [`LICENSE`](LICENSE) pour le code source. Les outils externes intégrés conservent leur propre licence ; les assets de jeux commerciaux ne sont pas couverts et `audit_assets(strict=True)` bloque leur distribution.
 Prototype local : les assets extraits sont autorisés (avis `ASSET_NOTICE.md`). Avant diffusion :
 `ASSET_POLICY_STRICT=true` ou `audit_assets(strict=True)` et assets originaux/CC0.

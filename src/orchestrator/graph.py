@@ -5,6 +5,12 @@ validation visuelle obligatoire avant de considérer un EXE comme livré.
 
 P1 : checkpoints SQLite + reprise réelle, graphe de preuves partagé, lead/helpers
 bornés, journal d'événements JSONL.
+
+P3 : tableau noir SQL partagé (announce/assign/notes/subtasks/landed), self-claim
+et sous-tâches dynamiques — les helpers ne dépendent plus du lead.
+
+P4 : identité par helper, sandbox Docker dédié, classifier des appels d'outils et
+monitor hors-ligne.
 """
 from __future__ import annotations
 
@@ -32,6 +38,9 @@ from src.agents.writer import WriterAgent
 from src.memory.structured import StructuredMemory
 from src.observability.events import emit
 from src.orchestrator.checkpoint import get_checkpointer
+from src.safety import monitor
+from src.safety.context import execution_context
+from src.safety.sandbox import destroy_agent_sandboxes
 from src.safety.tool_registry import set_approver
 from src.tools.visual_validation_tool import validate_game_render
 
@@ -67,6 +76,8 @@ class MasterState(TypedDict, total=False):
     thread_id: str
     resume: bool
     claim_ids: list[int]
+    blocked_agents: list[str]
+    team_stopped: bool
 
 
 AGENTS = {
@@ -115,6 +126,8 @@ def _initial_state(
         "_task_status": {},
         "artifacts": [],
         "claim_ids": [],
+        "blocked_agents": [],
+        "team_stopped": False,
         "visual_validation": {},
     }
 
@@ -168,6 +181,13 @@ def load_memory(state: MasterState) -> MasterState:
             txt = (txt + "\n" + claims).strip()
     except Exception:
         pass
+    # P3 : le tableau noir est injecté dans le contexte de tous les agents.
+    try:
+        board = memory.board_context(state.get("thread_id", "default"))
+        if board:
+            txt = (txt + "\n" + board).strip()
+    except Exception:
+        pass
     emit("memory_loaded", thread_id=state.get("thread_id", "default"), size=len(txt))
     return {"memory": txt}
 
@@ -188,6 +208,11 @@ def plan(state: MasterState) -> MasterState:
         memory.log_task(state["query"], plan_list, "", "running")
     except Exception:
         pass
+    if getattr(settings, "board_enabled", True) and state.get("thread_id"):
+        try:
+            memory.seed_board(state["thread_id"], plan_list)
+        except Exception:
+            pass
     update = {
         "plan": plan_list,
         "plan_source": out.get("plan_source", "llm"),
@@ -208,9 +233,34 @@ def route_next(state: MasterState) -> str:
     return "validate"
 
 
+def _board_active(state: MasterState) -> bool:
+    """Vrai quand le tableau noir pilote l'exécution pour ce run."""
+    return bool(
+        getattr(settings, "board_enabled", True)
+        and state.get("thread_id")
+        and state.get("plan")
+    )
+
+
 def route_after_budget(state: MasterState) -> str:
+    if state.get("team_stopped"):
+        return "synthesize"
     if state.get("budget_exceeded"):
         return "synthesize"
+    # P3 : le tableau noir est la source de vérité : les helpers puisent dedans,
+    # et on n'y retombe pas sur un plan P1 déjà échoué.
+    if _board_active(state):
+        try:
+            memory.sync_plan_subtasks(state["thread_id"], state.get("plan", []) or [])
+            open_count = len(memory.open_subtasks(state["thread_id"], n=2))
+        except Exception:
+            open_count = 0
+        if open_count >= 2:
+            return "lead"
+        if open_count == 1:
+            return "execute"
+        status = str((state.get("visual_validation") or {}).get("status", ""))
+        return "validate" if status not in ("ok", "failed", "skipped", "skipped_stale") else "synthesize"
     ready = _ready_tasks(state)
     if len(ready) >= 2:
         return "lead"
@@ -265,6 +315,52 @@ def _fallback_task(state: MasterState) -> dict | None:
     return None
 
 
+def _claim_board_tasks(state: MasterState, n: int) -> list[dict]:
+    """Revendique jusqu'à n sous-tâches ouvertes (self-claim, sans lead)."""
+    thread_id = str(state.get("thread_id") or "")
+    if not getattr(settings, "board_enabled", True) or not thread_id:
+        return []
+    try:
+        memory.sync_plan_subtasks(thread_id, state.get("plan", []) or [])
+        rows = memory.open_subtasks(thread_id, n=max(1, int(n) * 3))
+    except Exception:
+        return []
+    claimed: list[dict] = []
+    attempts = dict(state.get("_attempts", {}))
+    cap = max(1, int(getattr(settings, "board_max_attempts", 3)))
+    for row in rows:
+        sid = int(row["id"])
+        tried = int(attempts.get(f"sub-{sid}", attempts.get(sid, 0)) or 0)
+        if tried >= cap:
+            memory.fail_subtask(sid, f"tentatives épuisées ({tried}/{cap})")
+            emit("subtask_exhausted", thread_id=thread_id, subtask_id=sid, attempts=tried)
+            continue
+        worker = f"h{sid}"
+        try:
+            won = memory.claim_subtask(sid, worker)
+        except Exception:
+            won = False
+        if not won:
+            continue
+        agent_name = str(row.get("agent") or "writer")
+        if agent_name not in AGENTS:
+            agent_name = "writer"
+        memory.assign_helper(thread_id, worker, f"sub-{sid}", "helper")
+        claimed.append({
+            "id": f"sub-{sid}",
+            "task": str(row.get("detail") or row.get("title") or ""),
+            "agent": agent_name,
+            "depends_on": [],
+            "expected_artifacts": list(row.get("expected_artifacts") or []),
+            "_subtask_id": sid,
+            "_worker": worker,
+            "_source_task_id": row.get("source_task_id"),
+        })
+        if len(claimed) >= max(1, int(n)):
+            break
+    return claimed
+
+
 def _execute_one(state: MasterState, target: dict) -> MasterState:
     """Exécute une tâche avec un contexte isolé et enregistre sa preuve."""
     tid = target.get("id")
@@ -272,22 +368,39 @@ def _execute_one(state: MasterState, target: dict) -> MasterState:
     task_status = dict(state.get("_task_status", {}))
     attempts[tid] = attempts.get(tid, 0) + 1
     agent_name = target.get("agent", "writer")
-    agent = AGENTS.get(agent_name, AGENTS["writer"])
+    if agent_name not in AGENTS:
+        agent_name = "writer"
+    agent = AGENTS[agent_name]
+    worker = str(target.get("_worker") or agent_name)
     sub_state = dict(state)
     sub_state["current_task"] = target.get("task", "")
     sub_state["current_agent"] = agent_name
-    emit("helper_start", thread_id=state.get("thread_id", "default"), task_id=tid, agent=agent_name)
+    thread_id = str(state.get("thread_id") or "default")
+    emit("helper_start", thread_id=thread_id, task_id=tid, agent=agent_name, worker=worker)
     t0 = time.time()
     failed = False
-    try:
-        out = agent.run(sub_state)
-    except Exception as exc:
-        failed = True
-        out = {"results": [f"[{agent_name}] ERREUR: {exc}"]}
-    if failed:
+    blocked = False
+    block_reason = ""
+    # P4 : l'identité est taguée hors du sandbox, comme dans le harness Fable.
+    with execution_context(agent=agent_name, thread_id=thread_id, worker=worker):
+        try:
+            out = agent.run(sub_state)
+        except monitor.ToolBlocked as exc:
+            blocked = True
+            block_reason = str(exc)
+            out = {"results": [f"[{agent_name}] BLOQUÉ par le monitor: {exc}"]}
+        except Exception as exc:
+            failed = True
+            out = {"results": [f"[{agent_name}] ERREUR: {exc}"]}
+    if blocked:
+        task_status[tid] = "blocked"
+    elif failed:
         task_status[tid] = "error"
     else:
         task_status[tid] = "ok"
+    source = target.get("_source_task_id")
+    if source is not None:
+        task_status[int(source)] = task_status[tid]
     # Les artifacts attendus par la tâche sont la source de vérité : pas besoin
     # de deviner un chemin d'EXE dans un texte de log.
     artifacts = list(state.get("artifacts", []))
@@ -299,16 +412,40 @@ def _execute_one(state: MasterState, target: dict) -> MasterState:
                 new_artifacts.append(path)
         except (OSError, TypeError):
             continue
+    summary = str((out.get("results") or [""])[0])[:1000]
     claim_ids = list(state.get("claim_ids", []))
     try:
-        evidence = ", ".join(new_artifacts)
+        claim_task_id = int(source) if source is not None else (
+            int(tid) if str(tid).isdigit() else 0
+        )
         claim_ids.append(memory.add_claim(
-            state.get("thread_id", "default"), tid, agent_name,
-            str(out.get("results", [""])[0])[:1000], evidence,
+            thread_id, claim_task_id, agent_name, summary, ", ".join(new_artifacts),
             status="verified" if new_artifacts else "unverified",
         ))
     except Exception:
         pass
+    # P3 : le résultat retourne au tableau noir, et la sous-tâche est libérée
+    # pour un autre helper en cas d'échec (un blocage retire le helper).
+    sid = target.get("_subtask_id")
+    if sid is not None:
+        try:
+            if blocked:
+                memory.fail_subtask(int(sid), block_reason)
+            else:
+                status = memory.complete_subtask(
+                    int(sid), worker, summary=summary,
+                    artifact=new_artifacts[0] if new_artifacts else "",
+                    ok=not failed,
+                )
+                if status == "done":
+                    memory.post_note(thread_id, worker, f"[#{sid}] {summary[:500]}")
+        except Exception:
+            pass
+    executed = list(state.get("_executed", []))
+    if not failed and not blocked:
+        done_id = int(source) if source is not None else tid
+        if done_id not in executed:
+            executed.append(done_id)
     update = {
         "_attempts": attempts,
         "_task_status": task_status,
@@ -317,20 +454,27 @@ def _execute_one(state: MasterState, target: dict) -> MasterState:
         "current_task": target.get("task", ""),
         "artifacts": artifacts,
         "claim_ids": claim_ids,
+        "_executed": executed,
     }
-    if not failed:
-        update["_executed"] = list(state.get("_executed", [])) + [tid]
+    if blocked:
+        update["blocked_agents"] = list(state.get("blocked_agents", [])) + [worker]
     if "results" in out:
         update["results"] = out["results"]
     if "final_answer" in out:
         update["final_answer"] = out["final_answer"]
     update.update(_add_usage(state, out))
-    emit("helper_done", thread_id=state.get("thread_id", "default"), task_id=tid,
-         agent=agent_name, ok=not failed, artifacts=len(new_artifacts), seconds=round(time.time() - t0, 2))
+    emit("helper_done", thread_id=thread_id, task_id=tid, agent=agent_name, worker=worker,
+         ok=not failed and not blocked, blocked=blocked, artifacts=len(new_artifacts),
+         seconds=round(time.time() - t0, 2))
     return update
 
 
 def execute_task(state: MasterState) -> MasterState:
+    claimed = _claim_board_tasks(state, 1)
+    if claimed:
+        return _execute_one(state, claimed[0])
+    if _board_active(state):
+        return {}
     target = _ready_tasks(state)[:1]
     target = target[0] if target else _fallback_task(state)
     if target is None:
@@ -338,14 +482,8 @@ def execute_task(state: MasterState) -> MasterState:
     return _execute_one(state, target)
 
 
-def lead_batch(state: MasterState) -> MasterState:
-    """Lead : exécute les helpers indépendants en parallèle borné, avec contexte isolé."""
-    limit = max(2, int(settings.max_parallel_helpers))
-    ready = _ready_tasks(state)[:limit]
-    if len(ready) < 2:
-        return execute_task(state)
-    emit("lead_batch", thread_id=state.get("thread_id", "default"),
-         tasks=[t.get("id") for t in ready], workers=len(ready))
+def _run_helpers(state: MasterState, ready: list[dict], source: str) -> MasterState:
+    """Exécute les helpers en parallèle borné et fusionne leurs mises à jour."""
     with ThreadPoolExecutor(max_workers=len(ready)) as pool:
         updates = list(pool.map(lambda t: _execute_one(state, t), ready))
     base_tokens = int(state.get("tokens_used", 0))
@@ -354,6 +492,7 @@ def lead_batch(state: MasterState) -> MasterState:
     merged_status = dict(state.get("_task_status", {}))
     merged_artifacts = list(state.get("artifacts", []))
     merged_claims = list(state.get("claim_ids", []))
+    blocked = list(state.get("blocked_agents", []))
     results: list = []
     tokens_delta = 0
     for upd in updates:
@@ -366,6 +505,7 @@ def lead_batch(state: MasterState) -> MasterState:
             if path not in merged_artifacts:
                 merged_artifacts.append(path)
         merged_claims += upd.get("claim_ids", [])
+        blocked += list(upd.get("blocked_agents", []))
         results += list(upd.get("results", []))
         tokens_delta += int(upd.get("tokens_used", base_tokens)) - base_tokens
     merged: dict = {
@@ -378,12 +518,39 @@ def lead_batch(state: MasterState) -> MasterState:
         "iterations": int(state.get("iterations", 0)) + len(updates),
         "tokens_used": base_tokens + tokens_delta,
         "current_agent": "lead",
-        "current_task": f"{len(ready)} helpers indépendants",
+        "current_task": f"{len(ready)} helpers {source}",
+        "blocked_agents": blocked,
     }
+    if blocked and str(getattr(settings, "monitor_block_on", "helper")) == "team":
+        merged["team_stopped"] = True
+        emit("team_stop", thread_id=state.get("thread_id", "default"), blocked=blocked)
     for upd in updates:
         if upd.get("final_answer") and not merged.get("final_answer"):
             merged["final_answer"] = upd["final_answer"]
     return merged
+
+
+def lead_batch(state: MasterState) -> MasterState:
+    """Lead : les helpers revendiquent eux-mêmes, ou ancien mode P1 en repli."""
+    thread_id = state.get("thread_id", "default")
+    if getattr(settings, "board_enabled", True) and thread_id:
+        limit = max(2, int(getattr(settings, "max_board_helpers", 2)))
+        claimed = _claim_board_tasks(state, limit)
+        if claimed:
+            if len(claimed) < 2:
+                return _execute_one(state, claimed[0])
+            emit("lead_self_organized", thread_id=thread_id,
+                 tasks=[t["id"] for t in claimed], workers=len(claimed))
+            return _run_helpers(state, claimed, "auto-revendiqués")
+        if _board_active(state):
+            return execute_task(state)
+    limit = max(2, int(settings.max_parallel_helpers))
+    ready = _ready_tasks(state)[:limit]
+    if len(ready) < 2:
+        return execute_task(state)
+    emit("lead_batch", thread_id=thread_id,
+         tasks=[t.get("id") for t in ready], workers=len(ready))
+    return _run_helpers(state, ready, "indépendants")
 
 
 def budget_guard(state: MasterState) -> MasterState:
@@ -634,6 +801,18 @@ def _save_conversation(mem, thread_id: str, query: str, answer: str) -> None:
         pass
 
 
+def _cleanup_sandboxes(thread_id: str) -> None:
+    """Détruit les conteneurs P4 du thread ; sans effet s'il n'y en a pas."""
+    if not getattr(settings, "agent_sandbox_enabled", True):
+        return
+    try:
+        removed = destroy_agent_sandboxes(thread_id)
+        if removed:
+            emit("sandboxes_destroyed", thread_id=thread_id, count=removed)
+    except Exception:
+        pass
+
+
 def _run_config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
@@ -708,6 +887,7 @@ def run_master(
             config=config,
         )
     emit("run_end", thread_id=thread_id, final=str(state.get("final_answer", ""))[:200])
+    _cleanup_sandboxes(thread_id)
     _save_conversation(mem, thread_id, query, state.get("final_answer", ""))
     return state
 
@@ -768,6 +948,7 @@ def _run_master_hitl_body(query, approve_fn, thread_id, max_wall_time, max_token
     else:
         state['verdict'] = 'rejected'
     emit("run_end", thread_id=thread_id, hitl=True, verdict=state.get("verdict", ""))
+    _cleanup_sandboxes(thread_id)
     _save_conversation(mem, thread_id, query, state.get('final_answer', ''))
     return state
 
@@ -813,4 +994,5 @@ def run_master_stream(
     emit("run_end", thread_id=thread_id, stream=True,
          final=str(final_state.get("final_answer", ""))[:200])
     _save_conversation(mem, thread_id, query, final_state.get("final_answer", ""))
+    _cleanup_sandboxes(thread_id)
     yield ("done", final_state)

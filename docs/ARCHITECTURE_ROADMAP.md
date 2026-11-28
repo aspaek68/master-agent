@@ -56,16 +56,16 @@ Le P0 complet est en place dans le code :
 
 Tests P1 (`tests/test_p1_architecture.py`) : 8 contrats sans LLM ni réseau. Suite totale : **40 tests passés**.
 
-## Écart restant avec Fable (après P1)
+## Écart restant avec Fable (après P4)
 
-| Axe | Fable 5.2 | Master Agent après P1 |
+| Axe | Fable 5.2 | Master Agent après P4 |
 |---|---|---|
-| Orchestration | Lead auto-organise 1000+ sous-agents, rôles dynamiques | 10 agents, plan typé, lead/helpers jusqu'à 4 en parallèle, dépendances respectées |
-| Long-horizon | Sessions de plusieurs heures/jours, checkpoints persistants | Checkpoints SQLite + reprise réelle par `thread_id` ; budget 30 min et 2 révisions par défaut |
-| Mémoire partagée | Graphe de preuves, contexte 1M, preserved thinking | SQLite + VectorStore + RAG + table `claims` vérifiée par la validation visuelle |
-| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + verifiers audio/code/scène + 48 tests unitaires |
-| Observabilité | Traçage de chaque décision | Journal JSONL de chaque nœud/outil + timeline Streamlit + états structurés |
-| Sécurité | Classifiers, audits sandbox-escape | Registre d'outils, HITL sur risques élevés, Docker obligatoire, `strict=True` ; classifiers à faire |
+| Orchestration | Lead auto-organise 1000+ sous-agents, rôles dynamiques | Tableau noir SQL, self-claim atomique, arbre de sous-tâches, 6 helpers locaux en parallèle |
+| Long-horizon | Sessions de plusieurs heures/jours, checkpoints persistants | Checkpoints SQLite + reprise par `thread_id` ; budget 30 min et 2 révisions par défaut (reprise auto et rappels de temps à faire) |
+| Mémoire partagée | Graphe de preuves, contexte 1M, preserved thinking | SQLite + VectorStore + RAG + `claims` + `announce/notes/subtasks/landed` |
+| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + verifiers audio/code/scène + 61 tests unitaires |
+| Observabilité | Traçage de chaque décision | Journal JSONL de chaque nœud/outil + timeline Streamlit + audit hors-ligne |
+| Sécurité | Classifiers LLM, audits sandbox-escape, noyau verrouillé | Classifier local déterministe, monitor hors-ligne, Docker par helper sans réseau, HITL, `strict=True` ; classifier LLM et noyau verrouillé à faire |
 
 ## P2 — IMPLÉMENTÉ
 
@@ -81,17 +81,41 @@ Tests P1 (`tests/test_p1_architecture.py`) : 8 contrats sans LLM ni réseau. Sui
 
 Tests P2 (`tests/test_p2_security.py`) : 8 contrats sans LLM, réseau ni Docker. Suite totale : **48 tests passés**.
 
+## P3 — IMPLÉMENTÉ (auto-organisation)
+
+1. **Tableau noir partagé** (`src/memory/structured.py`)
+   - Cinq tables inspirées du harness Fable 5.2 : `announce` (ordres), `assign` (rôles), `notes` (brouillon ouvert), `subtasks` (arbre de tâches avec `parent_id`, `depth`, `claimed_by`, `attempts`), `landed` (travaux acceptés).
+   - `seed_board()` est idempotent ; `sync_plan_subtasks()` ajoute les tâches de réparation sans réinitialiser le thread ; `board_context()` est injecté dans `load_memory` puis dans chaque agent.
+2. **Self-claim et réparation** (`src/orchestrator/graph.py`)
+   - `claim_subtask()` est atomique (UPDATE conditionné, `rowcount`) ; un échec remet la tâche `open` (au plus `board_max_attempts=3`), un blocage du monitor la marque `failed` et retire le helper : pas de retry infini.
+   - `lead_batch()` revendique jusqu'à `max_board_helpers` sous-tâches et les exécute en parallèle ; le plan d'origine est marqué terminé via `source_task_id`. Repli P1 avec `board_enabled=false`.
+3. **Outils généraux** (`src/tools/shared_db_tool.py`, `src/agents/base.py`)
+   - `sql_shared` : SELECT unique, tables autorisées, timeout 5 s, 200 lignes, 256 KiB. `board_note` et `board_subtask` permettent à un helper de publier et de découper son travail sans attendre le lead.
+
+Tests P3 (`tests/test_p3_p4_autonomy.py`) : contrats sans LLM ni Docker — seed idempotent, revendication atomique, profondeur plafonnée, 3 helpers auto-revendiqués, SQL borné.
+
+## P4 — IMPLÉMENTÉ (isolation et surveillance)
+
+1. **Conteneur par helper** (`src/safety/sandbox.py`, `src/tools/isolated_shell_tool.py`)
+   - `ensure_agent_sandbox()` crée un conteneur nommé, `--network none`, UID 65534, `--read-only`, `--cap-drop ALL`, `no-new-privileges`, quotas mémoire/CPU. L'identité est un token dérivé du thread + helper, affiché dans la réponse et le journal. `destroy_agent_sandboxes()` nettoie en fin de run.
+2. **Classifier temps réel** (`src/safety/monitor.py`, `src/safety/tool_registry.py`, `src/agents/tool_loop.py`)
+   - Chaque appel d'outil est classé avant exécution : sortie de sandbox, `sudo`, montages, réseau, contournement du HITL, tampering du journal/checkpoints, SQL destructif. `ToolBlocked` n'est jamais transformé en texte de synthèse.
+   - Effet : helper bloqué retiré (`monitor_block_on=helper`), équipe arrêtée (`team`), tâche marquée `failed`, événement `monitor_block`.
+3. **Monitor hors-ligne** : `monitor.audit_run(thread_id)` agrège blocs, refus HITL et erreurs de nœud depuis `data/events.jsonl`.
+
+Tests P4 (`tests/test_p3_p4_autonomy.py`) : classifier, `ToolBlocked` tracé, identité dans l'audit, helper bloqué retiré, conteneur créé sans réseau puis détruit (Docker simulé), audit hors-ligne. Suite totale : **61 tests passés**.
+
 ## Ce que je ne promets pas
 
 - Égaler Fable en raisonnement brut : aucun modèle open-weight gratuit ne le fait en 2026 (meilleur open ~70/100 contre 93,2).
 - 1000 agents sur la machine : objectif réaliste ≈ une dizaine d'agents bien coordonnés, avec reprise et validation.
 - Remplacer la ROM fournie par des assets générés : l'utilisateur a demandé les vrais sprites de la ROM.
 
-## Vérification P0 + P1 + P2
+## Vérification P0 + P1 + P2 + P3 + P4
 
 ```bash
 python -m pytest -q
 python scripts/run_full_game_test.py
 ```
 
-La seconde commande relance les agents, produit l'EXE et doit afficher `visual_validation.status = "ok"` dans le rapport.
+La seconde commande relance les agents dans `%TEMP%\dbz_2_5d_smoke\` (livrable du bureau épargné) et doit afficher `visual_validation.status = "ok"` dans le rapport. `--live` régénère volontairement le bureau ; comme la capture Mesen choisit la plus grande frame de combat, l'EXE n'est pas bit-à-bit reproductible.

@@ -7,17 +7,35 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 
+from config.settings import settings
 from src.llm.router import get_llm, invoke_with_retry
 from src.safety.tool_registry import wrap_tools
+from src.tools.isolated_shell_tool import run_isolated_shell
+from src.tools.shared_db_tool import board_note, board_subtask, sql_shared
 
 
 class BaseAgent(ABC):
     def __init__(self, name: str, role: str, system_prompt: str, tools: list[BaseTool] | None = None, effort: str = "high"):
         self.name = name
         self.role = role
+        extra: list = []
+        if name != "planner" and getattr(settings, "board_enabled", True):
+            extra += [sql_shared, board_note, board_subtask]
+            system_prompt += (
+                "\n\nCOORDINATION (P3) : utilise sql_shared pour lire le tableau noir partagé, "
+                "board_note pour publier tes découvertes et board_subtask pour découper une "
+                "tâche trop grosse. D'autres helpers revendiqueront ces sous-tâches : "
+                "n'attends pas le lead."
+            )
+        if name != "planner" and getattr(settings, "agent_sandbox_enabled", True):
+            extra.append(run_isolated_shell)
+            system_prompt += (
+                "\n\nISOLEMENT (P4) : tout shell doit passer par run_isolated_shell "
+                "(conteneur dédié, sans réseau)."
+            )
         self.system_prompt = system_prompt
-        self.tools = wrap_tools(tools or [])
-        self._raw_tools = list(tools or [])
+        self._raw_tools = list(tools or []) + extra
+        self.tools = wrap_tools(self._raw_tools)
         self.effort = effort
         self.llm = get_llm(role=role, effort=effort)
         if self.tools:

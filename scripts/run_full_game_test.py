@@ -1,13 +1,16 @@
-"""Test complet : multi-agent -> prototype 2.5D -> EXE Windows sur le bureau.
+"""Test complet : multi-agent -> prototype 2.5D -> EXE Windows.
 
 Lance le vrai orchestrateur LangGraph, chronomètre chaque étape, puis vérifie
-l'exécutable. Si les agents n'ont pas produit d'EXE valide, un dernier passage
-par l'outil intégré build_snes_25d_game garantit la livraison.
+l'exécutable. Par défaut tout est écrit dans %TEMP%/dbz_2_5d_smoke afin de ne
+jamais écraser le prototype livré : `--live` est nécessaire pour régénérer
+les fichiers du bureau.
 """
 from __future__ import annotations
 
 import json
+import shutil
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -16,8 +19,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 ROM = r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip"
-PROJECT = Path(r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D")
-EXE = Path(r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe")
+LIVE = "--live" in sys.argv[1:]
+if LIVE:
+    # Opt-in explicite : régénère le livrable sur le bureau (comportement historique).
+    PROJECT = Path(r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D")
+    EXE = Path(r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe")
+else:
+    # Par défaut : le test ne doit jamais écraser le prototype livré. La capture
+    # Mesen choisit la plus grande frame de combat et n'est pas bit-à-bit stable.
+    smoke_root = Path(tempfile.gettempdir()) / "dbz_2_5d_smoke"
+    if smoke_root.exists():
+        shutil.rmtree(smoke_root, ignore_errors=True)
+    smoke_root.mkdir(parents=True, exist_ok=True)
+    PROJECT = smoke_root / "project"
+    EXE = smoke_root / "DBZ_Smoke.exe"
 LOG = Path(r"C:\Users\guillaume\AppData\Local\Temp\opencode\dbz_full_run.log")
 TIMINGS = Path(r"C:\Users\guillaume\AppData\Local\Temp\opencode\dbz_timings.json")
 
@@ -104,6 +119,7 @@ def main() -> int:
         "events": events,
         "agent_seconds": {k: round(v, 1) for k, v in agent_times.items()},
         "exe": str(EXE),
+        "live": LIVE,
         "exe_exists": EXE.exists(),
         "exe_size": EXE.stat().st_size if EXE.exists() else 0,
         "fallback_used": bool(fallback),
@@ -121,6 +137,7 @@ def main() -> int:
         "events": report["events"],
         "exe_exists": report["exe_exists"],
         "exe_size": report["exe_size"],
+        "live": LIVE,
         "fallback_used": report["fallback_used"],
         "graph_complete": report["graph_complete"],
         "plan_source": report.get("plan_source"),

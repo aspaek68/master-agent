@@ -13,6 +13,8 @@ from langchain_core.tools import StructuredTool
 
 from config.settings import settings
 from src.observability.events import emit
+from src.safety import monitor
+from src.safety.context import current_context
 
 # Niveaux : low = lecture, medium = écriture/outils locaux, high = code/shell/process.
 TOOL_RISKS: dict[str, str] = {
@@ -23,12 +25,16 @@ TOOL_RISKS: dict[str, str] = {
     "list_blender_kinds": "low",
     "inspect_snes_rom": "low",
     "list_ps1_files": "low",
+    "sql_shared": "low",
     "web_search": "low",
     "fetch_url": "low",
     "analyze_csv": "medium",
+    "board_note": "medium",
+    "board_subtask": "medium",
     "write_file": "high",
     "run_python": "high",
     "run_shell": "high",
+    "run_isolated_shell": "high",
     "run_blender_script": "high",
     "run_heretic": "high",
     "run_godot": "high",
@@ -72,7 +78,12 @@ def call_tool(tool, args: dict):
     """Invoke un outil après audit + HITL éventuel (sans changer son nom)."""
     name = getattr(tool, "name", str(tool))
     risk = risk_of(name)
-    emit("tool_audit", tool=name, risk=risk)
+    emit("tool_audit", tool=name, risk=risk, agent=current_context().get("agent", "system"))
+    ctx = current_context()
+    blocked, reason = monitor.classify(name, args or {}, ctx)
+    if blocked:
+        monitor.report_block(name, reason, ctx)
+        raise monitor.ToolBlocked(f"Outil '{name}' bloqué par le monitor: {reason}")
     if not getattr(settings, "tool_registry_enabled", True):
         return tool.invoke(args)
     if risk in (getattr(settings, "hitl_risk_levels", None) or ["high"]) and not _approve(name, args):
