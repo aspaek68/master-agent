@@ -270,11 +270,16 @@ def extract_snes_sprites(
         return "Aucune banque de tuiles détectée. Utilisez extract_snes_tiles avec un offset."
     made = []
     for start, count, score in best_runs[:int(limit)]:
+        # Chaque banque de tuiles peut utiliser une palette différente : on choisit
+        # celle qui colore le mieux ses propres tuiles (index 1..15 les plus variés).
+        local_pal = max(
+            (_palette_fit(data, start, poff, tiles=min(count, 16)), poff) for _, poff in pals[:16]
+        )[1]
         name = f"snes_{start:06x}.png"
         p = out / name
-        im = _render_tiles(data, start, count, best_pal, int(tiles_per_row))
+        im = _render_tiles(data, start, count, local_pal, int(tiles_per_row))
         im.save(p)
-        made.append(f"{name} ({im.size[0]}x{im.size[1]}, @{start:#x}, {count} tuiles)")
+        made.append(f"{name} ({im.size[0]}x{im.size[1]}, @{start:#x}, {count} tuiles, pal {local_pal:#x})")
     swatch = Image.new("RGBA", (16 * 16, 16))
     sp = swatch.load()
     for i, rgb in enumerate(_palette_rgb(data, best_pal)):

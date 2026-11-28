@@ -1,0 +1,116 @@
+"""Test complet : multi-agent -> prototype 2.5D -> EXE Windows sur le bureau.
+
+Lance le vrai orchestrateur LangGraph, chronomètre chaque étape, puis vérifie
+l'exécutable. Si les agents n'ont pas produit d'EXE valide, un dernier passage
+par l'outil intégré build_snes_25d_game garantit la livraison.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+import traceback
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+ROM = r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip"
+PROJECT = Path(r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D")
+EXE = Path(r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe")
+LOG = Path(r"C:\Users\guillaume\AppData\Local\Temp\opencode\dbz_full_run.log")
+TIMINGS = Path(r"C:\Users\guillaume\AppData\Local\Temp\opencode\dbz_timings.json")
+
+QUERY = (
+    "Reproduis Dragon Ball Z - Hyper Dimension en prototype 2.5D HD jouable à la manette. "
+    f"Source des sprites : {ROM}. "
+    "Étapes obligatoires : inspect_snes_rom puis extract_snes_sprites (vraies tuiles 4 bpp), "
+    "upscale_image avec Real-ESRGAN local en x4, puis crée le JEU COMPLET dans "
+    f"{PROJECT} et exporte {EXE}. "
+    "Utilise build_snes_25d_game pour assembler le tout si nécessaire : il crée la scène Godot, "
+    "le HUD, les projectiles, les sons et configure la manette universelle "
+    "(stick gauche/D-pad, A ou Cross = saut, X ou Square = dash, Y ou Triangle = attaque, "
+    "Start = rejouer). Vérifie avec run_godot puis export_godot_windows. "
+    "À la fin, donne le temps total écoulé et le temps passé par agent. "
+    "Le prototype local est autorisé : audit_assets en mode par défaut, pas de blocage."
+)
+
+
+def main() -> int:
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    started = time.time()
+    events: list[dict] = []
+    agent_times: dict[str, float] = {}
+    results: list[str] = []
+
+    def record(node: str, update, t0: float) -> None:
+        dt = time.time() - t0
+        events.append({"node": node, "seconds": round(dt, 2)})
+        if node == "execute" and isinstance(update, dict):
+            agent = str(update.get("current_agent", "inconnu"))
+            agent_times[agent] = agent_times.get(agent, 0.0) + dt
+        if isinstance(update, dict) and "results" in update:
+            for r in update["results"]:
+                results.append(str(r))
+
+    try:
+        from src.orchestrator.graph import run_master_stream
+
+        for node, update in run_master_stream(QUERY, thread_id="dbz_2_5d_test"):
+            t0 = time.time()
+            record(node, update, t0)
+            with LOG.open("a", encoding="utf-8") as f:
+                f.write(f"\n=== {node} ({events[-1]['seconds']}s) ===\n")
+                f.write(str(update)[:6000])
+    except Exception:
+        with LOG.open("a", encoding="utf-8") as f:
+            f.write("\n=== EXCEPTION ORCHESTRATEUR ===\n" + traceback.format_exc())
+
+    fallback = ""
+    if not EXE.exists() or EXE.stat().st_size < 50_000_000:
+        t0 = time.time()
+        try:
+            from src.tools.godot_tool import build_snes_25d_game
+
+            fallback = str(build_snes_25d_game.invoke({
+                "rom_path": ROM,
+                "project_dir": str(PROJECT),
+                "exe_path": str(EXE),
+                "title": "DRAGON BALL Z - HYPER DIMENSION 2.5D",
+                "sprite_limit": 8,
+                "scale": 4,
+            }))
+        except Exception:
+            fallback = "ERREUR FALLBACK:\n" + traceback.format_exc()
+        record("fallback_builder", fallback, t0)
+        with LOG.open("a", encoding="utf-8") as f:
+            f.write("\n=== FALLBACK ===\n" + fallback[:8000])
+
+    total = time.time() - started
+    report = {
+        "query": QUERY,
+        "total_seconds": round(total, 1),
+        "events": events,
+        "agent_seconds": {k: round(v, 1) for k, v in agent_times.items()},
+        "exe": str(EXE),
+        "exe_exists": EXE.exists(),
+        "exe_size": EXE.stat().st_size if EXE.exists() else 0,
+        "fallback_used": bool(fallback),
+        "results": [r[:1500] for r in results[-12:]],
+    }
+    TIMINGS.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write("\n=== RAPPORT ===\n" + json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps({
+        "total_seconds": report["total_seconds"],
+        "agent_seconds": report["agent_seconds"],
+        "events": report["events"],
+        "exe_exists": report["exe_exists"],
+        "exe_size": report["exe_size"],
+        "fallback_used": report["fallback_used"],
+    }, ensure_ascii=False, indent=2))
+    return 0 if report["exe_exists"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

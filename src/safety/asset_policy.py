@@ -16,7 +16,7 @@ from langchain_core.tools import tool
 from config.settings import settings
 
 FORBIDDEN_EXT = {".pbp", ".iso", ".bin", ".cue", ".xa", ".dat", ".stp", ".sth"}
-FORBIDDEN_DIRS = {"reference", "roms", "extracted", "psx_extract"}
+FORBIDDEN_DIRS = {"reference", "roms", "extracted", "psx_extract", ".godot"}
 SCAN_EXT = {".gd", ".tscn", ".tres", ".godot", ".json"}
 PATTERN = re.compile(r"(reference/|res://reference|\.(pbp|iso|bin|cue|xa|dat|stp|sth)\b)", re.I)
 NOTICE = "ASSET_NOTICE.md"

@@ -16,7 +16,8 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - 3D : Blender headless (`.glb`), sculpture par displacement, heightmap → relief, import CC0
 - PS1 : PSXPackager (PBP → BIN/CUE) + pycdlib (ISO → fichiers) + décodeurs TIM/XA
 - SNES : extracteur de tuiles 4 bpp + palettes, upscaling **neuronal local** Real-ESRGAN (GPU Vulkan)
-- Légal : `check_asset_source` / `audit_assets` bloquent tout asset extrait dans le jeu livré
+- Prototype 2.5D : `build_snes_25d_game` assemble sprites HD, scène Godot, HUD, manette universelle et EXE Windows
+- Légal : prototype local autorisé (`ASSET_NOTICE.md`) ; blocage seulement avant diffusion (`strict=True`)
 
 ## Installation
 ```bash
@@ -39,8 +40,19 @@ Le planificateur choisit les agents et l'orchestrateur les enchaîne dans `src/o
 ## Pipeline de création de jeu 3D
 Voir [`docs/GAME_ASSETS.md`](docs/GAME_ASSETS.md). En résumé :
 1. `assets` : textures PBR, images, sons, modèles libres CC0, sprites SNES upscalés (+ références isolées)
+   puis `godot` : scènes 2.5D/3D, manette, vérification headless et export `.exe` autonome
 2. `blender` : modèles `.glb`, sculpture haute densité, reliefs
 3. `godot` : scènes, GDScript, vérification `--headless --quit`, audit légal
+
+## Test complet (ROM SNES → EXE jouable)
+
+```bash
+python scripts/run_full_game_test.py
+```
+
+Le script lance le multi-agent, chronomètre chaque agent, puis dépose
+`DBZ_HyperDimension_2_5D.exe` sur le bureau. Les temps détaillés sont dans
+`%TEMP%\opencode\dbz_timings.json`.
 
 ## Cas d'usage
 - Codeur de jeux continu (2D/3D, génération + tests + itération)

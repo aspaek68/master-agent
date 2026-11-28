@@ -40,4 +40,7 @@ LIMITES COMBLÉES :
   puis remplacement par des assets originaux/CC0.
 - ROM SNES (analyse) : inspect_snes_rom -> extract_snes_sprites/extract_snes_tiles -> upscale_image
   (Real-ESRGAN ncnn-vulkan, GPU local, x4) : vrais sprites HD neuronaux, aucun bruit procédural.
-  Le binaire et les modèles se téléchargent une fois puis tournent hors ligne."""
+  Le binaire et les modèles se téléchargent une fois puis tournent hors ligne.
+- Prototype 2.5D complet : build_snes_25d_game(rom_path, project_dir, exe_path) -> scène Godot jouable
+  à la manette (stick/d-pad, A/Cross saut, X/Square dash, Y/Triangle attaque, Start rejouer), HUD,
+  projectiles, sons, puis export_godot_windows(...) en EXE autonome (PCK intégré)."""""

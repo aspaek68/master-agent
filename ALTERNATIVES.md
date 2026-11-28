@@ -84,7 +84,8 @@ Utilisation : `heretic --model <model> --save-directory <output>`
 | Audio / musique | **numpy + wave** (`src/tools/audio_tool.py`) | Oui | Synthèse simple |
 | Assets CC0 | `download_free_asset` + `LICENSES.md` (`free_assets_tool.py`) | Oui | Licence à vérifier soi-même |
 | Extraction PS1 | **PSXPackager + pycdlib + TIM/XA** (`src/tools/ps1_tool.py`) | Oui | Référence only, audit légal automatique |
-| Sprites SNES HD | **Extracteur 4 bpp + Real-ESRGAN ncnn-vulkan** (`snes_tool.py`, `upscale_tool.py`) | Oui | GPU Vulkan requis (GTX 970 OK), référence only |
+| Sprites SNES HD | **Extracteur 4 bpp + Real-ESRGAN ncnn-vulkan** (`snes_tool.py`, `upscale_tool.py`) | Oui | GPU Vulkan requis (GTX 970 OK), prototype local autorisé |
+| Prototype 2.5D + EXE | **Godot 4.7.2** (`build_snes_25d_game`, `export_godot_windows`) | Oui | Manette stick/D-pad/boutons, PCK intégré, 100 % local |
 | Moteur de jeu | **Godot 4.7.2** (`tools/godot.exe`) | Oui | — |
 
 Voir `docs/GAME_ASSETS.md` pour le pipeline complet.

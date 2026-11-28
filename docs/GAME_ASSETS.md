@@ -107,7 +107,7 @@ Ces sprites HD peuvent être chargés dans `res://reference/snes/*.png` pour un 
 local jouable** : c'est précisément le cas d'usage pour mesurer le rendu 2.5D et le temps
 de fabrication par le multi-agent. Seule la publication passe en `strict=True`.
 
-## 6. Assemblage — agent `godot`
+## 6. Assemblage et EXE — agent `godot`
 
 L'agent Godot reçoit la même aide mémoire de rendu (PBR, éclairage, WorldEnvironment,
 glow/SSAO, terrain procédural, physique de vol, IA, HUD, audio spatialisé). Il écrit
@@ -116,6 +116,31 @@ les scènes et scripts puis valide avec :
 ```python
 run_godot.invoke({"project_dir": "monjeu"})
 ```
+
+Pour une reproduction 2.5D complète depuis une ROM SNES, l'outil intégré fait tout :
+
+```python
+build_snes_25d_game.invoke({
+    "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
+    "project_dir": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
+    "exe_path": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",
+    "title": "DRAGON BALL Z - HYPER DIMENSION 2.5D",
+    "sprite_limit": 8, "scale": 4,
+})
+export_godot_windows.invoke({"project_dir": "...", "exe_path": "..."})  # si projet déjà prêt
+```
+
+La scène générée inclut : ciel dégradé, montagnes en parallaxe, sol, deux combattants
+texture avec les sprites upscalés, projectiles, particules, HUD (barres de vie + chrono),
+sons WAV générés localement, et caméra qui suit le joueur.
+
+**Manette universelle** (Xbox / DualSense / Switch Pro / générique, device `-1` = toutes) :
+stick gauche **et** D-pad pour bouger, `A`/`Cross` = saut, `X`/`Square` = dash,
+`Y`/`Triangle` = attaque, `Start`/`Options` = rejouer. Le HUD affiche le nom de la manette
+détectée via `Input.get_connected_joypads()`. Le clavier reste en secours (flèches, Z, X, C, R).
+
+L'export `export_godot_windows` écrit un `export_presets.cfg` x86_64 avec
+`binary_format/embed_pck=true` : un **seul `.exe`** d'environ 109 Mo, sans `.pck` à côté.
 
 ## Limites résiduelles (honnêtes)
 

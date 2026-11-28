@@ -108,7 +108,8 @@ def execute_task(state: MasterState) -> MasterState:
     sub_state["current_agent"] = agent_name
     out = agent.run(sub_state)
     executed = executed + [target["id"]]
-    updates = {"_executed": executed, "iterations": state.get("iterations", 0) + 1}
+    updates = {"_executed": executed, "iterations": state.get("iterations", 0) + 1,
+               "current_agent": agent_name}
     if "results" in out:
         updates["results"] = out["results"]
     if "final_answer" in out:

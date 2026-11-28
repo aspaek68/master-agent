@@ -11,11 +11,16 @@ from src.llm.router import get_llm
 from src.safety.asset_policy import audit_assets
 from src.tools.file_ops import write_file, read_file, list_dir, run_shell
 from src.tools.game_knowledge import GODOT_3D_PLAYBOOK
-from src.tools.godot_tool import run_godot, create_godot_project
+from src.tools.godot_tool import (
+    build_snes_25d_game,
+    create_godot_project,
+    export_godot_windows,
+    run_godot,
+)
 
 import os
 
-GODOT_EXE = Path(os.getenv("GODOT_PATH", str(Path(__file__).resolve().parents[3] / "tools" / "godot.exe")))
+GODOT_EXE = Path(os.getenv("GODOT_PATH", str(Path(__file__).resolve().parents[2] / "tools" / "godot.exe")))
 
 
 class GodotAgent(BaseAgent):
@@ -37,10 +42,16 @@ class GodotAgent(BaseAgent):
                 "Pour un prototype local tu PEUX charger res://reference/snes/*.png pour tester le rendu 2.5D : "
                 "appelle audit_assets(project_dir) en mode par défaut, il écrit ASSET_NOTICE.md mais ne bloque pas. "
                 "Le test visuel et le chrono de fabrication sont autorisés. "
-                "Le blocage n'intervient que si l'utilisateur demande audit_assets(strict=True) avant distribution."
+                "Le blocage n'intervient que si l'utilisateur demande audit_assets(strict=True) avant distribution. "
+                "Pour une reproduction 2.5D depuis une ROM SNES avec manette et EXE final, appelle "
+                "build_snes_25d_game(rom_path, project_dir, exe_path, title, sprite_limit, scale) : "
+                "cet outil extrait/upscale les sprites, crée la scène, configure la manette (stick, D-pad, boutons), "
+                "vérifie le projet et exporte un EXE Windows autonome. "
+                "Utilise export_godot_windows(project_dir, exe_path) si tu as déjà un projet à exporter."
                 "\n\n" + GODOT_3D_PLAYBOOK
             ),
-            tools=[write_file, read_file, list_dir, run_shell, run_godot, create_godot_project, audit_assets],
+            tools=[write_file, read_file, list_dir, run_shell, run_godot, create_godot_project,
+                   export_godot_windows, build_snes_25d_game, audit_assets],
             effort="xhigh",
         )
 
