@@ -3,22 +3,31 @@ from __future__ import annotations
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 
 
 def run_tool_loop(agent, state: dict, max_iterations: int = 15, extra_context: str = "") -> dict:
     task = state.get("current_task", state["query"])
+    query = state.get("query", "")
     context = state.get("results", [])
     ctx_str = "\n".join(str(c)[:1200] for c in context[-4:]) if context else "(vide)"
     llm = get_llm(agent.role, agent.effort).bind_tools(agent.tools)
     msgs = [
-        SystemMessage(content=agent.system_prompt),
-        SystemMessage(content=f"CONTEXTE DES AUTRES AGENTS:\n{ctx_str}\n\n{extra_context}"),
+        SystemMessage(content=(
+            agent.system_prompt
+            + "\n\nRÈGLE D'EXÉCUTION : tu dois APPELER les outils fournis pour faire le travail. "
+            "Ne te contente jamais d'expliquer la procédure ni de donner un exemple de code : "
+            "exécute l'outil réel avec les chemins exacts de la demande."
+        )),
+        SystemMessage(content=(
+            f"DEMANDE ORIGINALE DE L'UTILISATEUR (chemins et objectifs exacts):\n{query}\n\n"
+            f"CONTEXTE DES AUTRES AGENTS:\n{ctx_str}\n\n{extra_context}"
+        )),
         HumanMessage(content=task),
     ]
     tool_map = {t.name: t for t in agent.tools}
     for _ in range(max_iterations):
-        resp = llm.invoke(msgs)
+        resp = invoke_with_retry(llm, msgs)
         msgs.append(resp)
         if not getattr(resp, "tool_calls", None):
             break

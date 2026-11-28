@@ -4,7 +4,7 @@ from __future__ import annotations
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from src.agents.base import BaseAgent
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 from src.tools.code_exec import run_python
 from src.tools.file_ops import read_file, write_file, list_dir, run_shell
 
@@ -39,7 +39,7 @@ class CoderAgent(BaseAgent):
             HumanMessage(content=task),
         ]
         for _ in range(12):  # boucle d'itération (comme Fable long-horizon)
-            resp = llm.invoke(msgs)
+            resp = invoke_with_retry(llm, msgs)
             msgs.append(resp)
             if not getattr(resp, "tool_calls", None):
                 break

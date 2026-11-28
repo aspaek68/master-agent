@@ -7,7 +7,7 @@ from pathlib import Path
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from src.agents.base import BaseAgent
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 from src.safety.asset_policy import audit_assets
 from src.tools.file_ops import write_file, read_file, list_dir, run_shell
 from src.tools.game_knowledge import GODOT_3D_PLAYBOOK
@@ -61,12 +61,20 @@ class GodotAgent(BaseAgent):
         ctx_str = "\n".join(context[-3:]) if context else ""
         llm = get_llm("coder", "xhigh").bind_tools(self.tools)
         msgs = [
-            SystemMessage(content=self.system_prompt),
-            SystemMessage(content=f"CONTEXTE:\n{ctx_str}\n\nGodot exe: {GODOT_EXE}"),
+            SystemMessage(content=(
+                self.system_prompt
+                + "\n\nRÈGLE D'EXÉCUTION : appelle les outils (surtout build_snes_25d_game et "
+                "export_godot_windows). Ne donne pas seulement des explications ou du code : "
+                "crée réellement les fichiers et l'EXE aux chemins indiqués."
+            )),
+            SystemMessage(content=(
+                f"DEMANDE ORIGINALE DE L'UTILISATEUR (chemins exacts):\n{state.get('query', '')}\n\n"
+                f"CONTEXTE:\n{ctx_str}\n\nGodot exe: {GODOT_EXE}"
+            )),
             HumanMessage(content=task),
         ]
         for _ in range(15):
-            resp = llm.invoke(msgs)
+            resp = invoke_with_retry(llm, msgs)
             msgs.append(resp)
             if not getattr(resp, "tool_calls", None):
                 break

@@ -4,7 +4,7 @@ from __future__ import annotations
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from src.agents.base import BaseAgent
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 
 
 class WriterAgent(BaseAgent):
@@ -28,6 +28,6 @@ class WriterAgent(BaseAgent):
             SystemMessage(content=self.system_prompt),
             HumanMessage(content=f"Tâche: {task}\n\nRésultats disponibles:\n{ctx}\n\nProduis le livrable final."),
         ]
-        resp = llm.invoke(msgs)
+        resp = invoke_with_retry(llm, msgs)
         final = resp.content if hasattr(resp, "content") else str(resp)
         return {"final_answer": final, "results": [f"[writer] {final}"], "messages": [AIMessage(content=final)]}

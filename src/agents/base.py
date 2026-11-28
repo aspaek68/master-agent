@@ -7,7 +7,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 
 
 class BaseAgent(ABC):
@@ -27,7 +27,7 @@ class BaseAgent(ABC):
         ...
 
     def think(self, messages: list) -> AIMessage:
-        return self.llm.invoke(messages)
+        return invoke_with_retry(self.llm, messages)
 
     def build_messages(self, user_input: str, context: str = "") -> list:
         msgs = [SystemMessage(content=self.system_prompt)]

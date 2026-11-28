@@ -4,7 +4,7 @@ from __future__ import annotations
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from src.agents.base import BaseAgent
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 from src.tools.data import analyze_csv, describe_csv
 
 
@@ -26,7 +26,7 @@ class AnalystAgent(BaseAgent):
         llm = get_llm("brain", "high").bind_tools(self.tools)
         msgs = [SystemMessage(content=self.system_prompt), HumanMessage(content=task)]
         for _ in range(6):
-            resp = llm.invoke(msgs)
+            resp = invoke_with_retry(llm, msgs)
             msgs.append(resp)
             if not getattr(resp, "tool_calls", None):
                 break

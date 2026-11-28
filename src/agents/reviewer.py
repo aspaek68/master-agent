@@ -4,7 +4,7 @@ from __future__ import annotations
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from src.agents.base import BaseAgent
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 
 
 class ReviewerAgent(BaseAgent):
@@ -28,7 +28,7 @@ class ReviewerAgent(BaseAgent):
             SystemMessage(content=self.system_prompt),
             HumanMessage(content=f"Tâche originale: {task}\n\nRéponse à évaluer:\n{candidate}"),
         ]
-        resp = llm.invoke(msgs)
+        resp = invoke_with_retry(llm, msgs)
         text = resp.content if hasattr(resp, "content") else str(resp)
         verdict = "ok"
         score = 5

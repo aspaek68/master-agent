@@ -4,7 +4,7 @@ from __future__ import annotations
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from src.agents.base import BaseAgent
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 from src.tools.search import web_search
 from src.tools.web import fetch_url
 
@@ -30,7 +30,7 @@ class ResearcherAgent(BaseAgent):
         msgs = [SystemMessage(content=self.system_prompt), HumanMessage(content=task)]
         # Boucle tool-calling simple
         for _ in range(5):
-            resp = llm.invoke(msgs)
+            resp = invoke_with_retry(llm, msgs)
             msgs.append(resp)
             if not getattr(resp, "tool_calls", None):
                 break

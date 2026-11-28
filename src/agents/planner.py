@@ -7,7 +7,7 @@ import re
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from src.agents.base import BaseAgent
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 
 
 class PlannerAgent(BaseAgent):
@@ -19,6 +19,8 @@ class PlannerAgent(BaseAgent):
                 "Tu es un planificateur expert. Décompose la requête utilisateur en une liste "
                 "de sous-tâches atomiques et ordonnées. Réponds UNIQUEMENT en JSON valide : "
                 '{"plan": [{"id":1,"task":"...","agent":"researcher|coder|godot|blender|assets|analyst|vision|modifier|writer","depends_on":[]}]}'
+                " Inclus TOUJOURS dans chaque tâche les chemins de fichiers/dossiers exacts de la requête "
+                "(aucun placeholder), pour que l'agent puisse appeler ses outils directement."
                 " Pour un jeu 3D : assets (textures/audio/référence) puis blender (modèles) puis godot (scènes/code)."
             ),
             effort="high",
@@ -30,7 +32,7 @@ class PlannerAgent(BaseAgent):
             SystemMessage(content=self.system_prompt),
             HumanMessage(content=f"Requête: {state['query']}\n\nContexte mémoire: {state.get('memory','')}"),
         ]
-        resp = llm.invoke(msgs)
+        resp = invoke_with_retry(llm, msgs)
         text = resp.content if hasattr(resp, "content") else str(resp)
         plan = self._parse(text)
         return {"plan": plan, "messages": [AIMessage(content=text)]}

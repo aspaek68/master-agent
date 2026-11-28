@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import re
+import time
 
 from config.settings import settings
 
@@ -141,6 +143,23 @@ def get_llm(role: str = "brain", effort: str = "high"):
 
     # 6) Ollama local (toujours disponible)
     return make_ollama(model, temperature=temp, num_ctx=ctx)
+
+
+def invoke_with_retry(llm, messages, max_retries: int = 10, **kwargs):
+    """Appelle un LLM avec backoff sur les erreurs 429 (quota tokens/min)."""
+    delay = 2.0
+    for attempt in range(max_retries + 1):
+        try:
+            return llm.invoke(messages, **kwargs)
+        except Exception as e:
+            text = str(e)
+            limited = ("429" in text or "rate_limit" in text.lower() or "rate limit" in text.lower())
+            if not limited or attempt >= max_retries:
+                raise
+            m = re.search(r"try again in\s+([\d.]+)s", text, re.I)
+            wait = float(m.group(1)) + 0.7 if m else delay
+            time.sleep(min(max(wait, 1.0), 30.0))
+            delay = min(delay * 1.8, 30.0)
 
 
 def probe_local_servers() -> dict[str, list[str]]:

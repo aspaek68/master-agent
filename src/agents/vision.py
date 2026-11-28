@@ -7,7 +7,7 @@ from pathlib import Path
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.agents.base import BaseAgent
-from src.llm.router import get_llm
+from src.llm.router import get_llm, invoke_with_retry
 
 
 class VisionAgent(BaseAgent):
@@ -34,6 +34,6 @@ class VisionAgent(BaseAgent):
             mime = "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
             content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}})
         msgs = [SystemMessage(content=self.system_prompt), HumanMessage(content=content)]
-        resp = llm.invoke(msgs)
+        resp = invoke_with_retry(llm, msgs)
         final = resp.content if hasattr(resp, "content") else str(resp)
         return {"results": [f"[vision] {final}"], "messages": [HumanMessage(content=final)]}
