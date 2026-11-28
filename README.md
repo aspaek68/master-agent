@@ -1,8 +1,12 @@
-# 🧠 Master Agent — "Claude Fable 5.2" Open Source
+# 🧠 Master Agent — inspiré de Claude Fable 5.2
 
-Plateforme multi-agents open source visant à reproduire les capacités de Claude Fable 5.2
+> Ce projet n'est **pas** Claude Fable 5.2 et ne reproduit pas ses modèles propriétaires. C'est un prototype local, 100 % libre/gratuit, inspiré de son architecture multi-agent.
+
+Plateforme multi-agents open source visant à se rapprocher des capacités de Claude Fable 5.2
 (reasoning profond, orchestration de sous-agents, mémoire longue, vision, coding continu)
 avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender.
+
+⚠️ Écart actuel (28/11/2026) après le **P0** : plan typé/validé par le LLM (avec repli déterministe), budget temps/tokens/révisions, validation visuelle obligatoire de l'EXE ; mais 10 agents séquentiels, runs de quelques minutes, pas encore de checkpoints persistants ni de lead/helpers. Fable 5.2 coordonne 1000+ sous-agents sur des sessions de plusieurs heures/jours. Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
 
 ## Stack
 - LLM local : Ollama (DeepSeek-R1, Qwen 3.8, Gemma 4 vision)

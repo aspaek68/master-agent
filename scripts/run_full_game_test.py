@@ -44,12 +44,17 @@ def main() -> int:
     events: list[dict] = []
     agent_times: dict[str, float] = {}
     results: list[str] = []
+    captured: dict = {"visual_validation": None}
 
     def record(node: str, update, dt: float) -> None:
         events.append({"node": node, "seconds": round(dt, 2)})
         if node == "execute" and isinstance(update, dict):
             agent = str(update.get("current_agent", "inconnu"))
             agent_times[agent] = agent_times.get(agent, 0.0) + dt
+        if node == "plan" and isinstance(update, dict):
+            captured["plan_source"] = update.get("plan_source")
+        if node == "validate" and isinstance(update, dict) and "visual_validation" in update:
+            captured["visual_validation"] = update["visual_validation"]
         if isinstance(update, dict) and "results" in update:
             for r in update["results"]:
                 results.append(str(r))
@@ -103,6 +108,8 @@ def main() -> int:
         "exe_size": EXE.stat().st_size if EXE.exists() else 0,
         "fallback_used": bool(fallback),
         "graph_complete": graph_complete,
+        "visual_validation": captured["visual_validation"],
+        "plan_source": captured.get("plan_source"),
         "results": [r[:1500] for r in results[-12:]],
     }
     TIMINGS.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -116,6 +123,8 @@ def main() -> int:
         "exe_size": report["exe_size"],
         "fallback_used": report["fallback_used"],
         "graph_complete": report["graph_complete"],
+        "plan_source": report.get("plan_source"),
+        "visual_validation": report["visual_validation"],
     }, ensure_ascii=False, indent=2))
     return 0 if report["exe_exists"] else 1
 

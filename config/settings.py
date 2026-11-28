@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     # True = blocage avant distribution.
     asset_policy_strict: bool = False
 
+    # Budget du graphe (P0 : garde-fou temps/tokens/révisions)
+    budget_max_wall_time: int = 1800      # 30 min par run
+    budget_max_tokens: int = 200_000      # estimation tokens, pas facturation
+    budget_max_revisions: int = 2         # boucles de révision, indépendant des tâches
+
     # Génération d'assets (gratuit / local)
     blender_path: str = r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
     psxpackager_path: str = str(Path(__file__).resolve().parents[1] / "tools" / "psxpackager" / "psxpackager.exe")

@@ -12,7 +12,14 @@ from src.project.state import ProjectState, Cycle, save_state, load_state
 MAX_NO_PROGRESS = 2
 
 
-def run_project(objective: str, working_dir: str = ".", max_cycles: int = 20, resume: bool = False) -> ProjectState:
+def run_project(
+    objective: str,
+    working_dir: str = ".",
+    max_cycles: int = 20,
+    resume: bool = False,
+    max_wall_time: float | None = None,
+    max_tokens: int | None = None,
+) -> ProjectState:
     state = load_state(working_dir, objective) if resume else None
     if state is None:
         state = ProjectState(objective=objective, max_cycles=max_cycles, created_at=__import__("datetime").datetime.utcnow().isoformat())
@@ -33,10 +40,20 @@ def run_project(objective: str, working_dir: str = ".", max_cycles: int = 20, re
 
         # Planifier + exécuter
         try:
-            result = run_master(f"[PROJET cycle {state.cycle}] {objective}")
+            result = run_master(
+                f"[PROJET cycle {state.cycle}] {objective}",
+                max_wall_time=max_wall_time,
+                max_tokens=max_tokens,
+            )
             summary = result.get("final_answer", "")
             cycle.summaries.append(summary)
             cycle.succeeded += 1
+            if result.get("budget_exceeded"):
+                state.status = "arrêté"
+                state.stop_reason = "budget: " + str(result.get("budget_reason", ""))
+                save_state(working_dir, state)
+                print(f"\n⏹ Arrêt budget : {state.stop_reason}")
+                return state
             # Détecter si l'objectif est terminé
             if "terminé" in summary.lower() or "done" in summary.lower() or "completed" in summary.lower():
                 state.status = "terminé"
