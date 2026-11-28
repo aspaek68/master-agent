@@ -8,6 +8,7 @@ import wave
 from pathlib import Path
 
 from langchain_core.tools import tool
+from PIL import Image
 
 from config.settings import settings
 
@@ -119,9 +120,12 @@ GDSCRIPT_TEMPLATE = '''extends Node2D
 # Prototype 2.5D généré par le Master Agent à partir de tuiles SNES réelles,
 # upscalées neuronalement. Manette universelle (Xbox / DualSense / Switch Pro / générique).
 
-const SPRITE_PATH := "__SPRITE__"
+const ARENA_PATH := "__ARENA__"
+const FIGHTER1_PATH := "__FIGHTER1__"
+const FIGHTER2_PATH := "__FIGHTER2__"
 const TITLE_TEXT := "__TITLE__"
-const GROUND_Y := 520.0
+const GROUND_Y := 560.0
+const FIGHTER_H := 300.0
 
 var player: Sprite2D
 var enemy: Sprite2D
@@ -228,71 +232,51 @@ func _sound(path: String) -> AudioStreamPlayer:
 
 
 func build_world() -> void:
-	var grad := Gradient.new()
-	grad.set_colors(PackedColorArray([
-		Color(0.05, 0.02, 0.16), Color(0.28, 0.07, 0.32),
-		Color(0.85, 0.28, 0.12), Color(1.0, 0.74, 0.28)]))
-	grad.set_offsets(PackedFloat32Array([0.0, 0.42, 0.78, 1.0]))
-	var gt := GradientTexture2D.new()
-	gt.gradient = grad
-	gt.width = 64
-	gt.height = 256
-	var sky := TextureRect.new()
-	sky.texture = gt
-	sky.stretch_mode = TextureRect.STRETCH_SCALE
-	sky.anchor_right = 1.0
-	sky.anchor_bottom = 1.0
-	add_child(sky)
-
-	_mountain(PackedVector2Array([
-		Vector2(-200, 540), Vector2(-60, 310), Vector2(90, 430), Vector2(250, 230),
-		Vector2(430, 400), Vector2(610, 180), Vector2(820, 410), Vector2(1050, 250),
-		Vector2(1320, 540)]), Color(0.13, 0.08, 0.25, 1.0))
-	_mountain(PackedVector2Array([
-		Vector2(-200, 550), Vector2(40, 390), Vector2(210, 470), Vector2(390, 330),
-		Vector2(560, 450), Vector2(760, 300), Vector2(980, 460), Vector2(1240, 350),
-		Vector2(1500, 550)]), Color(0.26, 0.11, 0.28, 1.0))
+	# Vrai fond d'arène : capture d'écran SNES réelle, upscalée en local.
+	var arena_tex = load(ARENA_PATH)
+	if arena_tex:
+		var bg := TextureRect.new()
+		bg.texture = arena_tex
+		bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg.anchor_right = 1.0
+		bg.anchor_bottom = 1.0
+		add_child(bg)
+	var shade := ColorRect.new()
+	shade.color = Color(0.0, 0.0, 0.0, 0.08)
+	shade.anchor_right = 1.0
+	shade.anchor_bottom = 1.0
+	add_child(shade)
 
 	var ground := ColorRect.new()
-	ground.color = Color(0.16, 0.10, 0.08)
-	ground.position = Vector2(-400, GROUND_Y)
-	ground.size = Vector2(5000, 260)
+	ground.color = Color(0.02, 0.01, 0.03, 0.32)
+	ground.position = Vector2(0, GROUND_Y + 8)
+	ground.size = Vector2(1280, 160)
 	add_child(ground)
 	var stripe := ColorRect.new()
-	stripe.color = Color(0.95, 0.55, 0.18, 0.85)
-	stripe.position = Vector2(-400, GROUND_Y)
-	stripe.size = Vector2(5000, 7)
+	stripe.color = Color(1.0, 0.76, 0.26, 0.5)
+	stripe.position = Vector2(0, GROUND_Y + 8)
+	stripe.size = Vector2(1280, 3)
 	add_child(stripe)
 
-	var tex = load(SPRITE_PATH)
+	# Vrais sprites détourés depuis les captures d'écran de l'émulateur.
+	player = _fighter(FIGHTER1_PATH, 280.0, false)
+	enemy = _fighter(FIGHTER2_PATH, 900.0, true)
+	_shadow(player.position.x, Color(0, 0, 0, 0.38))
+	_shadow(enemy.position.x, Color(0, 0, 0, 0.38))
+
+
+func _fighter(path: String, x: float, flipped: bool) -> Sprite2D:
+	var tex = load(path)
 	if tex == null:
-		return
-	var w: int = tex.get_width()
-	var h: int = tex.get_height()
-	var fw := mini(256, w)
-	var fh := maxi(8, mini(160, h))
-	var a1 := AtlasTexture.new()
-	a1.atlas = tex
-	a1.region = Rect2(0, 0, fw, fh)
-	player = Sprite2D.new()
-	player.texture = a1
-	player.centered = false
-	player.scale = Vector2(2.1, 2.1)
-	player.position = Vector2(260.0, GROUND_Y - fh * 2.1)
-	add_child(player)
-
-	var a2 := AtlasTexture.new()
-	a2.atlas = tex
-	a2.region = Rect2(maxi(0, w - fw), 0, fw, fh)
-	enemy = Sprite2D.new()
-	enemy.texture = a2
-	enemy.centered = false
-	enemy.scale = Vector2(-2.1, 2.1)
-	enemy.position = Vector2(840.0, GROUND_Y - fh * 2.1)
-	add_child(enemy)
-
-	_shadow(player.position.x, Color(0, 0, 0, 0.35))
-	_shadow(enemy.position.x, Color(0, 0, 0, 0.35))
+		tex = load(FIGHTER1_PATH)
+	var s := Sprite2D.new()
+	s.texture = tex
+	s.centered = true
+	var k := FIGHTER_H / maxf(1.0, float(tex.get_height()))
+	s.scale = Vector2(k * (-1.0 if flipped else 1.0), k)
+	s.position = Vector2(x, GROUND_Y - FIGHTER_H * 0.5)
+	add_child(s)
+	return s
 
 
 func _mountain(points: PackedVector2Array, color: Color) -> void:
@@ -396,8 +380,8 @@ func _process(delta: float) -> void:
 
 	velocity.y += 1550.0 * delta
 	player.position += velocity * delta
-	player.position.x = clampf(player.position.x, 0.0, 4400.0)
-	var floor_y := GROUND_Y - 160.0 * 2.1
+	player.position.x = clampf(player.position.x, 40.0, 1240.0)
+	var floor_y := GROUND_Y - FIGHTER_H * 0.5
 	if player.position.y >= floor_y:
 		player.position.y = floor_y
 		velocity.y = 0.0
@@ -407,15 +391,17 @@ func _process(delta: float) -> void:
 	if enemy_timer <= 0.0 and absf(enemy.position.x - player.position.x) < 520.0:
 		enemy_timer = 1.7
 		var dir := -1.0 if enemy.position.x > player.position.x else 1.0
-		enemy.scale.x = 2.1 * dir
+		var ek := FIGHTER_H / maxf(1.0, float(enemy.texture.get_height()))
+		enemy.scale.x = ek * dir
 		_spawn_projectile(enemy.position + Vector2(80.0 if dir < 0.0 else 0.0, 70), dir,
 			Color(1.0, 0.42, 0.16), "enemy")
 
 	var target_x := player.position.x + (250.0 if enemy.position.x > player.position.x else -250.0)
-	enemy.position.x = move_toward(enemy.position.x, clampf(target_x, 0.0, 4400.0), 105.0 * delta)
+	enemy.position.x = move_toward(enemy.position.x, clampf(target_x, 40.0, 1240.0), 105.0 * delta)
 
 	if camera:
-		camera.position = player.position + Vector2(220.0, -170.0)
+		# Caméra fixe : le fond réel reste parfaitement cadré, comme dans le jeu SNES.
+		camera.position = Vector2(640.0, 360.0)
 		if shake > 0.0:
 			camera.position += Vector2(randf_range(-shake, shake), randf_range(-shake, shake))
 			shake = maxf(0.0, shake - delta * 35.0)
@@ -462,7 +448,7 @@ func _update_projectiles(delta: float) -> void:
 			_burst(node.position, Color(1.0, 0.85, 0.3))
 			_sfx(sfx_hit)
 			shake = 8.0
-		if hit or node.position.x < -120.0 or node.position.x > 4600.0:
+		if hit or node.position.x < -120.0 or node.position.x > 1400.0:
 			node.queue_free()
 			projectiles.remove_at(i)
 
@@ -510,6 +496,42 @@ def _make_wav(path: Path, freq: float, duration: float) -> None:
         w.writeframes(bytes(frames))
 
 
+def _upscale_rgba(src: Path, dst: Path, scale: int, model: str) -> str:
+    """Upscale neuronal en conservant l'alpha détouré (Real-ESRGAN travaille en RGB)."""
+    import tempfile
+    from src.tools.upscale_tool import upscale_image
+
+    with Image.open(src) as im:
+        rgba = im.convert("RGBA")
+    if rgba.getchannel("A").getextrema() == (255, 255):
+        return upscale_image.invoke({
+            "input_path": str(src), "output_path": str(dst),
+            "scale": int(scale), "model": model,
+        })
+    tmp = Path(tempfile.mkdtemp(prefix="upscale_alpha_", dir=tempfile.gettempdir()))
+    try:
+        rgb_src = tmp / "rgb.png"
+        rgba.convert("RGB").save(rgb_src)
+        rgb_dst = tmp / "rgb_hd.png"
+        msg = upscale_image.invoke({
+            "input_path": str(rgb_src), "output_path": str(rgb_dst),
+            "scale": int(scale), "model": model,
+        })
+        if not rgb_dst.exists():
+            return msg
+        with Image.open(rgb_dst) as hd:
+            rgb_hd = hd.convert("RGB")
+        alpha_hd = rgba.getchannel("A").resize(rgb_hd.size, Image.Resampling.LANCZOS)
+        out = rgb_hd.convert("RGBA")
+        out.putalpha(alpha_hd)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        out.save(dst)
+        return f"RGBA upscalé {scale}x ({rgb_hd.size[0]}x{rgb_hd.size[1]}): {dst}"
+    finally:
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 @tool
 def build_snes_25d_game(
     rom_path: str,
@@ -525,39 +547,58 @@ def build_snes_25d_game(
     puis intégrés dans une scène de combat avec HUD, projectiles et manette universelle.
     """
     from src.safety.asset_policy import audit_assets
-    from src.tools.snes_tool import extract_snes_sprites
+    from src.tools.emulation_capture_tool import capture_snes_emulation_assets
     from src.tools.upscale_tool import upscale_image
 
     project = Path(project_dir)
     exe = Path(exe_path)
     project.mkdir(parents=True, exist_ok=True)
     exe.parent.mkdir(parents=True, exist_ok=True)
-    for sub in ("reference/snes", "textures", "audio"):
+    for sub in ("reference/emulation", "reference/snes", "textures", "audio"):
         (project / sub).mkdir(parents=True, exist_ok=True)
 
     logs: list[str] = []
-    log = extract_snes_sprites.invoke({
+    # Vrais écrans émulés : arène et personnages réels, pas des tuiles heuristiques.
+    cap = capture_snes_emulation_assets.invoke({
         "rom_path": rom_path,
-        "output_dir": str(project / "reference" / "snes"),
-        "limit": int(sprite_limit),
-        "min_run": 6,
+        "output_dir": str(project / "reference" / "emulation"),
     })
-    logs.append(str(log))
-    sheets = sorted((project / "reference" / "snes").glob("snes_*.png"))
-    if not sheets:
-        return "Échec: aucune spritesheet extraite.\n" + "\n".join(logs)
+    logs.append(str(cap))
+    ref = project / "reference" / "emulation"
+    arena_src, f1_src, f2_src = ref / "arena.png", ref / "fighter.png", ref / "fighter2.png"
+    if not (arena_src.exists() and f1_src.exists() and f2_src.exists()):
+        # Repli : ancien extracteur de tuiles (tourne encore, mais rendu moins fidèle).
+        from src.tools.snes_tool import extract_snes_sprites
+        legacy = extract_snes_sprites.invoke({
+            "rom_path": rom_path,
+            "output_dir": str(project / "reference" / "snes"),
+            "limit": int(sprite_limit),
+            "min_run": 6,
+        })
+        logs.append("Repli tuiles: " + str(legacy))
+        sheets = sorted((project / "reference" / "snes").glob("snes_*.png"))
+        if not sheets:
+            return "Échec: aucune capture émulée ni spritesheet extraite.\n" + "\n".join(logs)
+        f1_src = sheets[0]
+        f2_src = sheets[min(1, len(sheets) - 1)]
+        arena_src = f1_src
 
-    source = sheets[0]
-    hd = project / "textures" / "fighter_hd.png"
-    up = upscale_image.invoke({
-        "input_path": str(source),
-        "output_path": str(hd),
-        "scale": int(scale),
-        "model": "realesrgan-x4plus-anime",
-    })
-    logs.append(str(up))
-    sprite = hd if hd.exists() else source
-    rel_sprite = "res://" + sprite.relative_to(project).as_posix()
+    model = "realesrgan-x4plus-anime"
+    arena_hd = project / "textures" / "arena_hd.png"
+    f1_hd = project / "textures" / "fighter1_hd.png"
+    f2_hd = project / "textures" / "fighter2_hd.png"
+    logs.append("Arène: " + str(upscale_image.invoke({
+        "input_path": str(arena_src), "output_path": str(arena_hd),
+        "scale": int(scale), "model": model,
+    })))
+    logs.append("Fighter 1: " + str(_upscale_rgba(f1_src, f1_hd, int(scale), model)))
+    logs.append("Fighter 2: " + str(_upscale_rgba(f2_src, f2_hd, int(scale), model)))
+    arena = arena_hd if arena_hd.exists() else arena_src
+    fighter1 = f1_hd if f1_hd.exists() else f1_src
+    fighter2 = f2_hd if f2_hd.exists() else f2_src
+    rel_arena = "res://" + arena.relative_to(project).as_posix()
+    rel_f1 = "res://" + fighter1.relative_to(project).as_posix()
+    rel_f2 = "res://" + fighter2.relative_to(project).as_posix()
 
     _write(project / "project.godot", f'''[application]
 config/name="{title}"
@@ -580,7 +621,9 @@ renderer/rendering_method.mobile="gl_compatibility"
 script = ExtResource("1_main")
 ''')
     script = (GDSCRIPT_TEMPLATE
-              .replace("__SPRITE__", rel_sprite)
+              .replace("__ARENA__", rel_arena)
+              .replace("__FIGHTER1__", rel_f1)
+              .replace("__FIGHTER2__", rel_f2)
               .replace("__TITLE__", title.replace('"', "'")))
     _write(project / "main.gd", script)
     _make_wav(project / "audio" / "jump.wav", 720, 0.12)
@@ -590,7 +633,7 @@ script = ExtResource("1_main")
 
 Prototype LOCAL généré par le Master Agent.
 
-- Sprites extraits d'une ROM SNES et upscalés neuronalement (×{scale}).
+- Vrais écrans SNES capturés via Mesen 2 (arène + personnages détourés), upscalés neuronalement (×{scale}).
 - **Manette universelle** : stick gauche / D-pad, A ou Cross = saut, X ou Square = dash,
   Y ou Triangle = attaque, Start = rejouer. Clavier en secours.
 - Exécutable : `{exe.name}`
@@ -608,5 +651,6 @@ Prototype LOCAL généré par le Master Agent.
     return ("✅ Prototype 2.5D terminé et exporté.\n"
             f"EXE: {exe} ({exe.stat().st_size} octets)\n"
             f"Projet: {project}\n"
-            f"SpriteHD: {rel_sprite}\n"
+            f"ArèneHD: {rel_arena}\n"
+            f"FightersHD: {rel_f1} | {rel_f2}\n"
             + "\n".join(logs))

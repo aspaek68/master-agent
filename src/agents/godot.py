@@ -45,7 +45,8 @@ class GodotAgent(BaseAgent):
                 "Le blocage n'intervient que si l'utilisateur demande audit_assets(strict=True) avant distribution. "
                 "Pour une reproduction 2.5D depuis une ROM SNES avec manette et EXE final, appelle "
                 "build_snes_25d_game(rom_path, project_dir, exe_path, title, sprite_limit, scale) : "
-                "cet outil extrait/upscale les sprites, crée la scène, configure la manette (stick, D-pad, boutons), "
+                "cet outil capture les vrais écrans SNES avec Mesen 2 (arène + personnages), les upscale en local, "
+                "crée la scène, configure la manette (stick, D-pad, boutons), "
                 "vérifie le projet et exporte un EXE Windows autonome. "
                 "Utilise export_godot_windows(project_dir, exe_path) si tu as déjà un projet à exporter."
                 "\n\n" + GODOT_3D_PLAYBOOK

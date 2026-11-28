@@ -95,17 +95,32 @@ upscale_image.invoke({"input_path": "monjeu/reference/snes/snes_00e000.png",
                       "model": "realesrgan-x4plus-anime"})
 ```
 
-L'extracteur décode les tuiles **4 bpp** et les palettes **BGR555**, avec un filtre de
-cohérence spatiale qui élimine le bruit binaire (vrai sprites = pixels voisins corrélés).
-Testé sur *Dragon Ball Z - Hyper Dimension* : titre LoROM détecté, palettes et banques de
-tuiles extraites (polices, motifs), puis agrandies ×4 en 512×160.
+`capture_snes_emulation_assets` pilote Mesen 2 en mode `testrunner` headless, navigue
+automatiquement avec la manette jusqu'à un écran de personnage puis jusqu'à une scène de
+combat, et récupère les vraies captures PNG de l'émulateur :
+
+```python
+from src.tools.emulation_capture_tool import capture_snes_emulation_assets
+capture_snes_emulation_assets.invoke({
+    "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
+    "output_dir": "monjeu/reference/emulation",
+})
+# -> arena.png (vrai fond), fighter.png (personnage détouré), fighter2.png (mirror/teinte)
+```
+
+Le personnage est isolé par composante connectée sur fond noir, avec un alpha doux ;
+le second combattant est le même sprite réel, retourné et teinté pour être distinct.
+Les trois images sont ensuite agrandies ×4 avec `realesrgan-x4plus-anime`, l'alpha
+étant restauré après l'upscaling RGB (`_upscale_rgba`). Aucun sprite n'est dessiné ni
+généré procéduralement. L'ancien extracteur de tuiles 4 bpp / palettes BGR555 reste
+disponible pour l'analyse (`extract_snes_sprites`) mais n'alimente plus le rendu.
 
 `upscale_directory` traite tout un lot en un seul appel GPU. `model` accepte
 `realesrgan-x4plus` (général) ou `realesrgan-x4plus-anime` (sprites/dessins animés).
 
-Ces sprites HD peuvent être chargés dans `res://reference/snes/*.png` pour un **prototype
-local jouable** : c'est précisément le cas d'usage pour mesurer le rendu 2.5D et le temps
-de fabrication par le multi-agent. Seule la publication passe en `strict=True`.
+Ces assets HD alimentent un **prototype local jouable** : c'est le cas d'usage pour
+mesurer le rendu 2.5D et le temps de fabrication par le multi-agent. Seule la publication
+passe en `strict=True`.
 
 ## 6. Assemblage et EXE — agent `godot`
 
@@ -130,9 +145,10 @@ build_snes_25d_game.invoke({
 export_godot_windows.invoke({"project_dir": "...", "exe_path": "..."})  # si projet déjà prêt
 ```
 
-La scène générée inclut : ciel dégradé, montagnes en parallaxe, sol, deux combattants
-texture avec les sprites upscalés, projectiles, particules, HUD (barres de vie + chrono),
-sons WAV générés localement, et caméra qui suit le joueur.
+La scène générée inclut : **vrai fond d'arène capturé depuis l'émulateur**, deux
+combattants détourés depuis les captures SNES et upscalés, projectiles, particules,
+HUD (barres de vie + chrono), sons WAV générés localement, et caméra fixe qui garde
+le cadrage d'origine.
 
 **Manette universelle** (Xbox / DualSense / Switch Pro / générique, device `-1` = toutes) :
 stick gauche **et** D-pad pour bouger, `A`/`Cross` = saut, `X`/`Square` = dash,

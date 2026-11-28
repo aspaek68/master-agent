@@ -5,13 +5,20 @@ spritesheets exploitables par l'upscaler neuronal puis par Godot.
 """
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import zipfile
 from pathlib import Path
 
+import cv2
 import numpy as np
 from langchain_core.tools import tool
 from PIL import Image
+
+from config.settings import settings
 
 
 def _u16(data: bytes, off: int) -> int:

@@ -6,3 +6,8 @@ data/
 games/
 /tools/
 /models/
+.tmp/
+build/
+dist/
+*.spec
+game_project*/

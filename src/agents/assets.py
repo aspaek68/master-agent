@@ -6,6 +6,7 @@ from src.agents.tool_loop import run_tool_loop
 from src.safety.asset_policy import audit_assets, check_asset_source
 from src.tools.audio_tool import download_audio, generate_sound, list_sound_presets
 from src.tools.blender_tool import heightmap_to_model, import_free_model, sculpt_model
+from src.tools.emulation_capture_tool import capture_snes_emulation_assets
 from src.tools.file_ops import read_file, write_file, list_dir
 from src.tools.free_assets_tool import download_free_asset, list_free_asset_sources
 from src.tools.game_knowledge import GODOT_3D_PLAYBOOK
@@ -39,9 +40,10 @@ class AssetsAgent(BaseAgent):
                 "et extraction d'assets PS1 à titre de RÉFÉRENCE uniquement "
                 "(inspect_pbp, extract_pbp, bin_to_iso, list_ps1_files, extract_ps1_file, tim_to_png, "
                 "extract_tim_from_binary, xa_to_wav). "
-                "Pour une ROM SNES : inspect_snes_rom puis extract_snes_sprites / extract_snes_tiles, "
-                "et upscale_image (Real-ESRGAN ncnn-vulkan, GPU local) pour obtenir des sprites HD neuronaux "
-                "sans aucun effet procédural. "
+                "Pour une ROM SNES : capture_snes_emulation_assets (Mesen 2 headless) récupère le VRAI fond "
+                "d'arène et détoure les VRAIES captures de personnage, puis upscale_image/upscale_directory "
+                "(Real-ESRGAN ncnn-vulkan, GPU local) les agrandit en HD sans aucun effet procédural. "
+                "inspect_snes_rom / extract_snes_sprites / extract_snes_tiles restent pour l'analyse des tuiles. "
                 "Range les fichiers dans <projet>/textures, <projet>/audio, <projet>/models et <projet>/reference. "
                 "Pour un PROTOTYPE LOCAL, tu peux importer les sprites/textures extraits : appelle "
                 "check_asset_source(...) puis audit_assets(project_dir) en mode par défaut (non strict) ; "
@@ -58,7 +60,7 @@ class AssetsAgent(BaseAgent):
                 download_free_asset, list_free_asset_sources,
                 inspect_pbp, extract_pbp, bin_to_iso, list_ps1_files, extract_ps1_file,
                 tim_to_png, extract_tim_from_binary, xa_to_wav,
-                inspect_snes_rom, extract_snes_sprites, extract_snes_tiles,
+                capture_snes_emulation_assets, inspect_snes_rom, extract_snes_sprites, extract_snes_tiles,
                 upscale_image, upscale_directory, list_upscale_models, download_upscale_model,
                 check_asset_source, audit_assets,
                 read_file, write_file, list_dir,
