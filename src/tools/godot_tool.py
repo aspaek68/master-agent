@@ -6,7 +6,9 @@ from pathlib import Path
 
 from langchain_core.tools import tool
 
-GODOT_EXE = Path(__file__).resolve().parents[3] / "tools" / "godot.exe"
+import os
+
+GODOT_EXE = Path(os.getenv("GODOT_PATH", str(Path(__file__).resolve().parents[3] / "tools" / "godot.exe")))
 
 
 @tool

@@ -11,7 +11,9 @@ from src.llm.router import get_llm
 from src.tools.file_ops import write_file, read_file, list_dir, run_shell
 from src.tools.godot_tool import run_godot, create_godot_project
 
-GODOT_EXE = Path(__file__).resolve().parents[3] / "tools" / "godot.exe"
+import os
+
+GODOT_EXE = Path(os.getenv("GODOT_PATH", str(Path(__file__).resolve().parents[3] / "tools" / "godot.exe")))
 
 
 class GodotAgent(BaseAgent):
