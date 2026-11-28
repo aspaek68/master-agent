@@ -18,11 +18,16 @@ from src.llm.health import cached_health, cached_models, is_open, record_success
 def make_ollama(model: str, temperature: float = 0.7, num_ctx: int = 8192):
     from langchain_ollama import ChatOllama
 
+    timeout = float(getattr(settings, "llm_request_timeout", 90) or 90)
+    # Ollama utilise des clients httpx séparés pour les appels sync et async.
+    kwargs = {"timeout": timeout}
     return ChatOllama(
         base_url=settings.ollama_base_url,
         model=model,
         temperature=temperature,
         num_ctx=num_ctx,
+        client_kwargs=dict(kwargs),
+        sync_client_kwargs=dict(kwargs),
     )
 
 
@@ -101,7 +106,10 @@ def _build_provider(name: str, role: str, effort: str, model: str, ctx: int, tem
             from langchain_groq import ChatGroq
 
             groq_model = "qwen/qwen3.8-27b" if role == "brain" else "openai/gpt-oss-20b"
-            return ChatGroq(api_key=settings.groq_api_key, model=groq_model, temperature=temp)
+            return ChatGroq(
+                api_key=settings.groq_api_key, model=groq_model, temperature=temp,
+                request_timeout=float(getattr(settings, "llm_request_timeout", 90) or 90),
+            )
         if name == "deepseek":
             from langchain_openai import ChatOpenAI
 
@@ -156,6 +164,10 @@ def get_llm(role: str = "brain", effort: str = "high"):
             if llm is not None:
                 try:
                     llm._master_agent_provider = name  # noqa: SLF001 - tag circuit-breaker
+                    llm._master_agent_role = role
+                    llm._master_agent_model = model
+                    llm._master_agent_temp = temp
+                    llm._master_agent_ctx = ctx
                 except (AttributeError, ValueError, TypeError):
                     pass  # provider non tagable : pas de circuit-breaker runtime
                 record_success(name)
@@ -163,12 +175,93 @@ def get_llm(role: str = "brain", effort: str = "high"):
     return make_ollama(model, temperature=temp, num_ctx=ctx)
 
 
+def _estimate_tokens(messages) -> int:
+    """Estimation grossière du nombre de jetons d'entrée (4 caractères ≈ 1 token)."""
+    total = 0
+    for m in messages or []:
+        total += len(str(getattr(m, "content", ""))) // 4 + 8
+    return total
+
+
+def _trim_messages(messages, max_tokens: int):
+    """Réduit un prompt trop volumineux en gardant le système et la tâche finale.
+
+    Le milieu de la conversation est supprimé ; le début et la fin du dernier
+    message sont conservés (les instructions sont souvent à l'une des extrémités).
+    """
+    msgs = list(messages or [])
+    if len(msgs) <= 1:
+        return msgs
+    budget_chars = max(512, int(max_tokens) * 4)
+    if sum(len(str(getattr(m, "content", ""))) for m in msgs) <= budget_chars:
+        return msgs
+
+    def shorten(m, cap: int):
+        content = str(getattr(m, "content", ""))
+        if len(content) <= cap:
+            return m
+        half = max(0, cap // 2 - 24)
+        marker = "\n…[tronqué pour limite ITPM]…\n"
+        try:
+            return m.model_copy(update={"content": content[:half] + marker + content[-half:]})
+        except Exception:
+            return type(m)(content=content[:half] + marker + content[-half:])
+
+    first, last = msgs[0], msgs[-1]
+    cap_first = max(512, budget_chars // 3)
+    cap_last = max(512, budget_chars - cap_first)
+    return [shorten(first, cap_first), shorten(last, cap_last)]
+
+
+def _local_fallback(llm):
+    """LLM Ollama local de secours, sans passer par le circuit-breaker cloud."""
+    try:
+        return make_ollama(
+            getattr(llm, "_master_agent_model", settings.model_brain),
+            temperature=float(getattr(llm, "_master_agent_temp", 0.7)),
+            num_ctx=int(getattr(llm, "_master_agent_ctx", 8192)),
+        )
+    except Exception:
+        return None
+
+
+def _try_local(llm, messages, kwargs, reason: str):
+    """Repli Ollama local. Retourne None si le local est lui aussi indisponible."""
+    provider = getattr(llm, "_master_agent_provider", None)
+    if provider == "ollama":
+        return None  # déjà local : inutile de réessayer le même serveur
+    local = _local_fallback(llm)
+    if local is None:
+        return None
+    try:
+        out = local.invoke(messages, **kwargs)
+        try:
+            from src.observability.events import emit
+
+            emit("llm_local_fallback", provider=provider or "unknown", reason=reason)
+        except Exception:
+            pass
+        return out
+    except Exception:
+        return None
+
+
 def invoke_with_retry(llm, messages, max_retries: int = 10, **kwargs):
-    """Appelle un LLM avec backoff sur 429 et circuit-breaker par provider."""
-    from src.llm.fallback import looks_like_limit
+    """Appelle un LLM avec backoff borné, garde-fou ITPM et repli local.
+
+    Une erreur « requête trop volumineuse » n'est pas un 429 : réessayer à
+    l'identique ne libère pas le quota ITPM. On réduit le prompt, puis on
+    bascule sur Ollama (gratuit, local). Les 429 sont aussi bornés dans le
+    temps : dix backoffs pouvaient endormir un helper pendant plus de 3 minutes.
+    """
+    from src.llm.fallback import looks_like_limit, looks_like_oversized
 
     delay = 2.0
+    deadline = time.monotonic() + max(0.0, float(getattr(settings, "llm_max_retry_wait", 20) or 0))
     provider = getattr(llm, "_master_agent_provider", None)
+    itpm_limit = int(getattr(settings, "groq_max_input_tokens", 6500) or 0)
+    if provider == "groq" and itpm_limit > 0 and _estimate_tokens(messages) > itpm_limit:
+        messages = _trim_messages(messages, itpm_limit)
     for attempt in range(max_retries + 1):
         try:
             out = llm.invoke(messages, **kwargs)
@@ -181,13 +274,31 @@ def invoke_with_retry(llm, messages, max_retries: int = 10, **kwargs):
 
                 record_failure(provider)
             text = str(e)
+            if looks_like_oversized(text):
+                # Pas de backoff : on réduit encore, puis on part sur le local.
+                if provider == "groq" and itpm_limit > 0 and attempt == 0:
+                    smaller = _trim_messages(messages, max(1024, itpm_limit // 2))
+                    try:
+                        return llm.invoke(smaller, **kwargs)
+                    except Exception:
+                        pass
+                out = _try_local(llm, messages, kwargs, "oversized_itpm")
+                if out is not None:
+                    return out
+                raise
             limited = ("429" in text or "rate_limit" in text.lower() or "rate limit" in text.lower()
                        or looks_like_limit(text))
-            if not limited or attempt >= max_retries:
-                raise
             m = re.search(r"try again in\s+([\d.]+)s", text, re.I)
-            wait = float(m.group(1)) + 0.7 if m else delay
-            time.sleep(min(max(wait, 1.0), 30.0))
+            wait = min(max(float(m.group(1)) + 0.7 if m else delay, 1.0), 30.0)
+            if not limited or attempt >= max_retries or time.monotonic() + wait > deadline:
+                # Un repli local n'a de sens que sur une limite de provider :
+                # sur une erreur d'arguments, réessayer ailleurs ne corrige rien.
+                if limited:
+                    out = _try_local(llm, messages, kwargs, "rate_limit")
+                    if out is not None:
+                        return out
+                raise
+            time.sleep(wait)
             delay = min(delay * 1.8, 30.0)
 
 

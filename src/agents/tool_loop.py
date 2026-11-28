@@ -7,6 +7,7 @@ si la boucle se termine sur un résultat d'outil.
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -30,8 +31,18 @@ def _sanitize(text: str, agent) -> str:
     return text
 
 
-def _final_text(agent, messages: list) -> str:
-    """Renvoie une vraie synthèse, jamais le contenu brut du dernier ToolMessage."""
+def _final_text(agent, messages: list, deadline: float | None = None) -> str:
+    """Renvoie une vraie synthèse, jamais le contenu brut du dernier ToolMessage.
+
+    Si le budget du helper est épuisé, on restitue le dernier résultat d'outil
+    au lieu de lancer une énième génération (qui pouvait bloquer le run).
+    """
+    if deadline is not None and time.monotonic() >= deadline:
+        tool_texts = [str(getattr(m, "content", "")) for m in messages
+                      if isinstance(m, ToolMessage) and str(getattr(m, "content", ""))]
+        if tool_texts:
+            return "[synthèse locale, budget helper épuisé] " + tool_texts[-1][:1200]
+        return "[synthèse locale, budget helper épuisé] aucun outil exécuté"
     last = messages[-1] if messages else None
     if last is not None and not isinstance(last, ToolMessage):
         content = getattr(last, "content", "")
@@ -90,6 +101,13 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
     query = _sanitize(state.get("query", ""), agent)
     context = state.get("results", [])
     ctx_str = _sanitize("\n".join(str(c)[:1200] for c in context[-4:]) if context else "(vide)", agent)
+    manifest = state.get("zip_manifest") or {}
+    if manifest.get("ok") and manifest.get("files"):
+        files = ", ".join(str(f) for f in manifest["files"][:20])
+        extra_context += (
+            f"\nFAITS VÉRIFIÉS (ZIP déjà ingéré par l'outil du graphe) : fichiers = {files}. "
+            "Ne ré-extrais pas le ZIP et n'invente pas d'autre nom de fichier."
+        )
     llm = get_llm(agent.role, agent.effort).bind_tools(agent.tools)
     msgs = [
         SystemMessage(content=(
@@ -106,7 +124,11 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
     ]
     tool_map = {t.name: t for t in agent.tools}
     tool_calls = 0
+    deadline = time.monotonic() + max(10.0, float(getattr(settings, "helper_max_seconds", 180) or 180))
     for _ in range(max(1, limit)):
+        if time.monotonic() >= deadline:
+            emit("helper_timeout", agent=agent.name, reason="tool_loop_budget")
+            break
         resp = invoke_with_retry(llm, msgs)
         msgs.append(resp)
         if not getattr(resp, "tool_calls", None):
@@ -130,6 +152,6 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
             tool_calls += 1
             emit("tool_call", agent=agent.name, tool=tc["name"], ok=ok)
             msgs.append(ToolMessage(content=str(result)[:12000], tool_call_id=tc["id"]))
-    final = _final_text(agent, msgs)
+    final = _final_text(agent, msgs, deadline)
     emit("agent_done", agent=agent.name, deterministic=False, tool_calls=tool_calls)
     return {"results": [f"[{agent.name}] {final}"], "messages": [AIMessage(content=final)]}

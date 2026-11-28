@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     requesty_api_key: str = ""
     huggingface_api_key: str = ""
+    # Timeouts réseau : sans eux, un appel Ollama/Groq peut bloquer un helper
+    # indéfiniment (P8). Le retry ne doit pas non plus consommer tout le budget.
+    llm_request_timeout: float = 90.0
+    llm_max_retry_wait: float = 20.0
 
     model_brain: str = "deepseek-r1:14b"
     model_coder: str = "qwen2.5-coder:14b"
@@ -32,6 +36,7 @@ class Settings(BaseSettings):
     # Sécurité
     sandbox_timeout: int = 60
     max_agent_iterations: int = 15
+    helper_max_seconds: int = 180    # borne défensive : un helper ne bloque pas le graphe
     enable_human_in_loop: bool = True
     # False = prototype local avec assets extraits autorisés (avis ASSET_NOTICE.md).
     # True = blocage avant distribution.
@@ -92,6 +97,9 @@ class Settings(BaseSettings):
     llm_probe_timeout: float = 2.0
     circuit_breaker_threshold: int = 3   # échecs avant ouverture du circuit
     circuit_breaker_cooldown: int = 60   # secondes avant nouveau essai
+    # Garde-fou ITPM Groq (7 000 tokens/min sur le niveau gratuit) : on reste dessous.
+    groq_max_input_tokens: int = 6500
+    writer_context_chars: int = 12000     # contexte maximal injecté dans le rédacteur
 
     # Sécurité P2
     docker_required: bool = True          # code non fiable : Docker obligatoire, pas de fallback local

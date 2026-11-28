@@ -4,6 +4,14 @@ Détecte les limites de quota/rate-limit et bascule vers un autre provider.
 """
 from __future__ import annotations
 
+# Erreurs de taille de requête / ITPM : réessayer à l'identique ne sert à rien,
+# il faut réduire le prompt ou changer de provider.
+OVERSIZED_MARKERS = [
+    "trop volumineuse", "trop volumineux", "too large", "request too large",
+    "veuillez réduire", "reduce the size", "itpm", "tokens per minute",
+    "tokens/minute", "input token", "413",
+]
+
 LIMIT_MARKERS = [
     "rate limit", "rate-limit", "ratelimit", "too many requests",
     "quota", "insufficient", "exceeded", "limit reached", "limit exceeded",
@@ -19,6 +27,14 @@ def looks_like_limit(detail: str) -> bool:
         return False
     low = detail.lower()
     return any(m in low for m in LIMIT_MARKERS)
+
+
+def looks_like_oversized(detail: str) -> bool:
+    """Vrai si le provider refuse la requête elle-même (taille/ITPM), pas un simple 429."""
+    if not detail:
+        return False
+    low = detail.lower()
+    return any(m in low for m in OVERSIZED_MARKERS)
 
 
 def describe_failure(exc: Exception) -> str:

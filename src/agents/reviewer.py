@@ -15,18 +15,37 @@ class ReviewerAgent(BaseAgent):
             system_prompt=(
                 "Tu es un reviewer critique. Évalue la réponse proposée : exactitude, complétude, cohérence. "
                 "Réponds en JSON: {\"score\":1-5, \"issues\":[], \"verdict\":\"ok|revise\", \"suggestions\":\"...\"}. "
-                "Sois strict mais constructif."
+                "Sois strict mais constructif. Les éléments sous FAITS VÉRIFIÉS et PREUVES DES AGENTS "
+                "sont confirmés par les outils : ne pas les qualifier d'hallucination."
             ),
             effort="high",
         )
 
+    @staticmethod
+    def _verified_context(state: dict) -> str:
+        """Faits issus des outils : le reviewer doit juger avec les mêmes preuves."""
+        blocks = []
+        manifest = state.get("zip_manifest") or {}
+        if manifest:
+            lines = [f"- fichier extrait: {f}" for f in (manifest.get("files") or [])[:20]]
+            lines += [f"- avertissement: {w}" for w in (manifest.get("warnings") or [])]
+            lines.append("- licence non vérifiée à l'ingestion ; distribution interdite sans audit strict")
+            blocks.append("FAITS VÉRIFIÉS (ZIP ingéré par l'outil) :\n" + "\n".join(lines))
+        results = [str(r) for r in (state.get("results") or []) if str(r).strip()]
+        if results:
+            proof = "\n".join(results[-8:])[:4000]
+            blocks.append("PREUVES DES AGENTS :\n" + proof)
+        return "\n\n".join(blocks)
+
     def run(self, state: dict) -> dict:
         candidate = state.get("final_answer") or (state.get("results", [""])[-1])
         task = state.get("query", "")
+        facts = self._verified_context(state)
+        facts = f"\n\n{facts}\n" if facts else ""
         llm = get_llm("brain", "high")
         msgs = [
             SystemMessage(content=self.system_prompt),
-            HumanMessage(content=f"Tâche originale: {task}\n\nRéponse à évaluer:\n{candidate}"),
+            HumanMessage(content=f"Tâche originale: {task}\n{facts}\nRéponse à évaluer:\n{candidate}"),
         ]
         resp = invoke_with_retry(llm, msgs)
         text = resp.content if hasattr(resp, "content") else str(resp)

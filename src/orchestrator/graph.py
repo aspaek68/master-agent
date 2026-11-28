@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import operator
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -449,6 +450,32 @@ def _claim_board_tasks(state: MasterState, n: int) -> list[dict]:
     return claimed
 
 
+def _run_bounded(fn, seconds: float, label: str):
+    """Exécute un helper dans un thread daemon et le borne dans le temps.
+
+    Python ne peut pas tuer un thread : en cas de dépassement on rend la main
+    au graphe avec une erreur contrôlée, et l'appel LLM en cours finira par
+    expirer tout seul grâce aux timeouts du routeur (P8).
+    """
+    box: dict = {}
+
+    def target():
+        try:
+            box["out"] = fn()
+        except BaseException as exc:  # réémis tel quel dans le thread appelant
+            box["exc"] = exc
+
+    th = threading.Thread(target=target, name=f"helper-{label}", daemon=True)
+    th.start()
+    th.join(max(0.1, seconds))
+    if th.is_alive():
+        emit("helper_timeout", thread_id=label, reason="watchdog", seconds=round(seconds, 1))
+        raise TimeoutError(f"helper {label} a dépassé {seconds:.0f}s")
+    if "exc" in box:
+        raise box["exc"]
+    return box.get("out", {})
+
+
 def _execute_one(state: MasterState, target: dict) -> MasterState:
     """Exécute une tâche avec un contexte isolé et enregistre sa preuve."""
     tid = target.get("id")
@@ -469,10 +496,17 @@ def _execute_one(state: MasterState, target: dict) -> MasterState:
     failed = False
     blocked = False
     block_reason = ""
+    # P8 : borne le helper sur le temps restant du run, pas seulement sur sa
+    # propre limite. Un appel LLM bloqué ne doit plus figer le graphe.
+    max_helper = max(1.0, float(getattr(settings, "helper_max_seconds", 180) or 180))
+    remaining = float(state.get("max_wall_time", settings.budget_max_wall_time)) - (
+        time.time() - float(state.get("started_at") or t0)
+    )
+    budget = min(max_helper, max(10.0, remaining - 20.0)) if remaining > 30 else max_helper
     # P4 : l'identité est taguée hors du sandbox, comme dans le harness Fable.
     with execution_context(agent=agent_name, thread_id=thread_id, worker=worker):
         try:
-            out = agent.run(sub_state)
+            out = _run_bounded(lambda: agent.run(sub_state), budget, worker)
         except monitor.ToolBlocked as exc:
             blocked = True
             block_reason = str(exc)
@@ -772,9 +806,22 @@ def validate(state: MasterState) -> MasterState:
     return update
 
 
+def _safe_writer(state: MasterState, reason: str) -> dict:
+    """Rédaction tolérante : une erreur LLM (ITPM, quota, réseau) ne casse pas le run."""
+    try:
+        return AGENTS["writer"].run(state)
+    except Exception as exc:
+        emit("writer_fallback", thread_id=state.get("thread_id", "default"),
+             reason=reason, error=str(exc)[:300])
+        ctx = "\n\n".join(str(r) for r in (state.get("results") or []))[-4000:]
+        final = ("_(synthèse locale : le rédacteur LLM est indisponible — "
+                 + str(exc)[:160] + ")_\n\n" + ctx).strip()
+        return {"final_answer": final, "results": [f"[writer] {final}"]}
+
+
 def synthesize(state: MasterState) -> MasterState:
     if not state.get("final_answer"):
-        out = AGENTS["writer"].run(state)
+        out = _safe_writer(state, "synthesize")
         final = out.get("final_answer", "")
         vv = state.get("visual_validation", {})
         if vv.get("status") == "failed":
@@ -814,7 +861,7 @@ def revise(state: MasterState) -> MasterState:
     task = state["query"] + f"\n\n[REVISION DEMANDÉE]\n{sug}"
     st = dict(state)
     st["current_task"] = task
-    out = AGENTS["writer"].run(st)
+    out = _safe_writer(st, "revise")
     update = {
         "final_answer": out.get("final_answer", state.get("final_answer", "")),
         "revisions": int(state.get("revisions", 0)) + 1,
