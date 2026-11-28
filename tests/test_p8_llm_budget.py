@@ -107,6 +107,23 @@ def test_local_fallback_uses_a_small_fast_model(monkeypatch):
     assert seen["num_ctx"] <= 4096
 
 
+def test_build_target_comes_from_query_or_ingested_zip():
+    """Le court résumé du planner ne doit pas reconstruire DBZ à la place de Shadowrun."""
+    assert tool_loop._target_paths(
+        {"query": "refais Shadowrun en 2.5D"}, "construis le prototype"
+    )[0].endswith("Shadowrun.zip")
+    assert tool_loop._target_paths(
+        {"query": "autre", "zip_manifest": {"files": ["Shadowrun.smc"]}}, "x"
+    )[1].endswith("Shadowrun_HD")
+    assert tool_loop._target_paths({"query": "DBZ"}, "x")[1].endswith("DBZ_HyperDimension_2_5D")
+
+
+def test_explicit_param_normalizes_escaped_windows_path():
+    task = r"rom_path='E:\\RetroBat\\roms\\snes\\Shadowrun.zip'"
+    assert tool_loop._param("rom_path", task, "défaut") == r"E:\RetroBat\roms\snes\Shadowrun.zip"
+    assert tool_loop._param("rom_path", "sans paramètre", "défaut") == "défaut"
+
+
 def test_writer_context_is_capped(monkeypatch):
     monkeypatch.setattr(settings, "writer_context_chars", 2000)
     seen = {}

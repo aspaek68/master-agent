@@ -31,6 +31,41 @@ def _sanitize(text: str, agent) -> str:
     return text
 
 
+_DBZ_TARGETS = (
+    r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
+    r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
+    r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",
+    "DRAGON BALL Z — HYPER DIMENSION 2.5D",
+)
+_SHADOWRUN_TARGETS = (
+    r"E:\RetroBat\roms\snes\Shadowrun.zip",
+    r"C:\Users\guillaume\Desktop\Shadowrun_HD",
+    r"C:\Users\guillaume\Desktop\Shadowrun_HD\Shadowrun_HD.exe",
+    "SHADOWRUN — SHADOWLAND HD 2.5D",
+)
+
+
+def _param(name: str, text, default: str) -> str:
+    """Lit un paramètre explicite de la tâche, en normalisant les backslashes échappés."""
+    m = re.search(rf"{name}\s*=\s*['\"]([^'\"]+)['\"]", str(text))
+    return m.group(1).replace("\\\\", "\\") if m else default
+
+
+def _target_paths(state: dict, task) -> tuple[str, str, str, str]:
+    """Choisit la ROM cible depuis la tâche, la requête ou le ZIP ingéré.
+
+    La tâche générée par le planner est souvent un court résumé qui ne contient
+    ni le nom du jeu ni les chemins : sans la requête et le manifest, un run
+    Shadowrun reconstruisait silencieusement le prototype DBZ.
+    """
+    manifest = state.get("zip_manifest") or {}
+    hint = " ".join(str(x) for x in (
+        task, state.get("query", ""), state.get("zip_path", ""),
+        " ".join(str(f) for f in (manifest.get("files") or [])),
+    )).lower()
+    return _SHADOWRUN_TARGETS if "shadowrun" in hint else _DBZ_TARGETS
+
+
 def _final_text(agent, messages: list, deadline: float | None = None) -> str:
     """Renvoie une vraie synthèse, jamais le contenu brut du dernier ToolMessage.
 
@@ -67,9 +102,10 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
         from src.tools.godot_tool import _upscale_rgba
         from src.tools.upscale_tool import upscale_image
         m = re.search(r"output_dir='([^']+)'", task)
-        out = Path(m.group(1)) if m else Path(r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D\reference\emulation")
+        paths = _target_paths(state, task)
+        out = Path(m.group(1).replace("\\\\", "\\")) if m else Path(paths[1]) / "reference" / "emulation"
         msg = call_tool(capture_snes_emulation_assets, {
-            "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
+            "rom_path": _param("rom_path", task, paths[0]),
             "output_dir": str(out),
         })
         for name in ("arena.png", "fighter.png", "fighter2.png"):
@@ -90,29 +126,12 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
     if "build_snes_25d_game" in task and agent.name == "godot":
         from src.tools.godot_tool import build_snes_25d_game
 
-        def _param(name: str, default: str) -> str:
-            m = re.search(rf"{name}\s*=\s*['\"]([^'\"]+)['\"]", str(task))
-            return m.group(1) if m else default
-
-        if "shadowrun" in str(task).lower():
-            paths = (
-                r"E:\RetroBat\roms\snes\Shadowrun.zip",
-                r"C:\Users\guillaume\Desktop\Shadowrun_HD",
-                r"C:\Users\guillaume\Desktop\Shadowrun_HD\Shadowrun_HD.exe",
-                "SHADOWRUN — SHADOWLAND HD 2.5D",
-            )
-        else:
-            paths = (
-                r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
-                r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
-                r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",
-                "DRAGON BALL Z — HYPER DIMENSION 2.5D",
-            )
+        paths = _target_paths(state, task)
         msg = call_tool(build_snes_25d_game, {
-            "rom_path": _param("rom_path", paths[0]),
-            "project_dir": _param("project_dir", paths[1]),
-            "exe_path": _param("exe_path", paths[2]),
-            "title": _param("title", paths[3]),
+            "rom_path": _param("rom_path", task, paths[0]),
+            "project_dir": _param("project_dir", task, paths[1]),
+            "exe_path": _param("exe_path", task, paths[2]),
+            "title": _param("title", task, paths[3]),
             "scale": 4,
         })
         emit("agent_done", agent=agent.name, deterministic=True)
