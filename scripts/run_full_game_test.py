@@ -69,8 +69,9 @@ def main() -> int:
         with LOG.open("a", encoding="utf-8") as f:
             f.write("\n=== EXCEPTION ORCHESTRATEUR ===\n" + traceback.format_exc())
 
+    graph_complete = any(e["node"] == "done" for e in events)
     fallback = ""
-    if not EXE.exists() or EXE.stat().st_size < 50_000_000:
+    if not graph_complete or not EXE.exists() or EXE.stat().st_size < 50_000_000:
         t0 = time.time()
         try:
             from src.tools.godot_tool import build_snes_25d_game
@@ -99,6 +100,7 @@ def main() -> int:
         "exe_exists": EXE.exists(),
         "exe_size": EXE.stat().st_size if EXE.exists() else 0,
         "fallback_used": bool(fallback),
+        "graph_complete": graph_complete,
         "results": [r[:1500] for r in results[-12:]],
     }
     TIMINGS.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -111,6 +113,7 @@ def main() -> int:
         "exe_exists": report["exe_exists"],
         "exe_size": report["exe_size"],
         "fallback_used": report["fallback_used"],
+        "graph_complete": report["graph_complete"],
     }, ensure_ascii=False, indent=2))
     return 0 if report["exe_exists"] else 1
 
