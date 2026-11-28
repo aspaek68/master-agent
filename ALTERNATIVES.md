@@ -63,6 +63,17 @@ Pour ajouter un provider : mettre la clé dans `.env` et étendre `src/llm/route
 
 Utilisation : `heretic --model <model> --save-directory <output>`
 
+## Bibliothèques de jeu disponibles (Python 3.15)
+
+| Librairie | Type | Usage |
+|---|---|---|
+| **arcade** 3.3.3 | 2D | Jeux 2D, sprites, physique |
+| **pyglet** 2.1.19 | 2D/3D | Fenêtres, OpenGL, audio |
+| **moderngl** 5.13.0 | 3D | OpenGL moderne, shaders |
+| **tcod** 21.2.5 | Roguelike | ASCII/graphics, pathfinding |
+| **PyOpenGL** 3.1.10 | 3D | Bindings OpenGL |
+| **Godot 4.7.2** | 3D/2D | Moteur de jeu complet (GDScript) |
+
 ## Observabilité (remplacer Phoenix si indisponible)
 
 | Outil | Gratuit ? | Notes |
