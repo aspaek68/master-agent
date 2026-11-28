@@ -55,6 +55,7 @@ class MasterState(TypedDict, total=False):
     image_path: str
     zip_path: str            # P7 : ZIP collé/importé, ingéré sans contrôle licence
     zip_manifest: dict
+    zip_input: str           # entrée exacte ayant produit le manifest (détecte un nouveau ZIP)
     memory: str
     plan: list[dict]
     plan_source: str
@@ -127,6 +128,7 @@ def _initial_state(
         "query": query,
         "image_path": image_path,
         "zip_path": zip_path,
+        "zip_input": "",
         "thread_id": thread_id,
         "resume": resume,
         "memory": memory_ctx,
@@ -181,17 +183,18 @@ def _add_usage(state: MasterState, update: dict) -> dict:
 def ingest_zip_input(state: MasterState) -> MasterState:
     """P7 : ingère le ZIP collé par l'utilisateur avant toute planification.
 
-    Idempotent : le manifest est persisté dans le checkpoint, donc une reprise
-    n'extrait pas deux fois la même archive. Aucune vérification de licence :
-    l'ingestion est autorisée pour tester, seule la distribution reste stricte.
-    Ne jamais faire échouer le graphe pour un ZIP invalide.
+    Idempotent pour la même entrée : le manifest est persisté dans le checkpoint,
+    donc une reprise n'extrait pas deux fois la même archive. En revanche, un
+    nouveau ZIP collé sur le même thread est bien ré-ingéré. Aucune vérification
+    de licence : l'ingestion est autorisée pour tester, seule la distribution
+    reste stricte. Ne jamais faire échouer le graphe pour un ZIP invalide.
     """
     if not getattr(settings, "zip_ingest_enabled", True):
         return {}
-    if state.get("zip_manifest"):
-        return {}
     raw = str(state.get("zip_path", "") or "").strip()
     if not raw:
+        return {}
+    if state.get("zip_manifest") and state.get("zip_input") == raw:
         return {}
     try:
         manifest = ingest_zip(resolve_zip_input(raw))
@@ -200,7 +203,7 @@ def ingest_zip_input(state: MasterState) -> MasterState:
     emit("zip_input", thread_id=state.get("thread_id", "default"),
          ok=bool(manifest.get("ok")), files=int(manifest.get("entries") or 0),
          license_checked=False)
-    return {"zip_manifest": manifest}
+    return {"zip_manifest": manifest, "zip_input": raw}
 
 
 def load_memory(state: MasterState) -> MasterState:
@@ -944,6 +947,7 @@ def _resume_overrides(max_wall_time, max_tokens, max_revisions, zip_path: str = 
     if zip_path:
         out["zip_path"] = zip_path
         out["zip_manifest"] = {}
+        out["zip_input"] = ""
     if max_wall_time is not None:
         out["max_wall_time"] = float(max_wall_time)
     if max_tokens is not None:

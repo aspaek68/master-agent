@@ -61,7 +61,7 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - Ce n'est **pas** un contexte 1M : la mémoire est compactée et bornée, elle n'augmente pas la fenêtre du modèle.
 
 ## ZIP collé (P7) — tester sans contrôle licence
-- Dans l'UI : joindre un `.zip` ou **coller son chemin / son base64** dans la barre latérale. Le graphe l'extrait dans `%TEMP%/dbz_zip_ingest` avant de planifier, et décrit le contenu aux agents (`ZIP COLLÉ`).
+- Dans l'UI : joindre un `.zip` ou **coller son chemin / son base64** dans la barre latérale. Le graphe l'extrait dans `%TEMP%/dbz_zip_ingest` avant de planifier, et décrit le contenu aux agents (`ZIP COLLÉ`). L'ingestion est idempotente pour la même archive ; coller un autre ZIP sur le même thread le ré-ingère.
 - Les agents peuvent aussi appeler `ingest_zip_tool` si tu colles le ZIP directement dans la demande.
 - **Aucune vérification de licence à l'ingestion** : une ROM ou un asset commercial peut être testé localement. Un `ZIP_NOTICE.md` est écrit et le manifest indique `license_checked: false`. **Ne pas distribuer** : `audit_assets(strict=True)` bloque toujours la livraison.
 - Les seuls refus sont techniques : chemins `..`/absolus, liens symboliques, archives chiffrées, trop d'entrées, fichiers trop gros, ratio de compression suspect. Réglages `ZIP_*` dans `.env.example`.

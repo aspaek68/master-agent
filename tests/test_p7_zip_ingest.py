@@ -160,6 +160,21 @@ def test_graph_node_ingests_once_and_is_idempotent(tmp_path, monkeypatch):
     assert any(e.get("event") == "zip_input" for e in events.tail_events(20))
 
 
+def test_graph_node_reingests_when_a_new_zip_is_pasted(tmp_path, monkeypatch):
+    """Un nouveau ZIP sur le même thread ne doit pas réutiliser l'ancien manifest."""
+    monkeypatch.setattr(settings, "zip_ingest_dir", str(tmp_path / "zips"))
+    first_zip = make_zip(tmp_path / "old.zip", {"old.txt": b"ancien"})
+    second_zip = make_zip(tmp_path / "new.zip", {"Dragon Ball Z.sfc": b"\x00" * 64})
+    state = {"thread_id": "p7", "zip_path": str(first_zip)}
+    first = graph.ingest_zip_input(state)
+    second = graph.ingest_zip_input({**state, **first, "zip_path": str(second_zip)})
+    assert second["zip_manifest"]["ok"] is True
+    assert second["zip_input"] == str(second_zip)
+    assert second["zip_manifest"]["source"] == str(second_zip.resolve())
+    assert "Dragon Ball Z.sfc" in second["zip_manifest"]["files"]
+    assert graph.ingest_zip_input({**state, **second, "zip_path": str(second_zip)}) == {}
+
+
 def test_load_memory_describes_ingested_zip(monkeypatch):
     monkeypatch.setattr(graph, "memory", EmptyBoard())
     out = graph.load_memory({
