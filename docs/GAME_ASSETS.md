@@ -95,9 +95,8 @@ upscale_image.invoke({"input_path": "monjeu/reference/snes/snes_00e000.png",
                       "model": "realesrgan-x4plus-anime"})
 ```
 
-`capture_snes_emulation_assets` pilote Mesen 2 en mode `testrunner` headless, navigue
-automatiquement avec la manette jusqu'à un écran de personnage puis jusqu'à une scène de
-combat, et récupère les vraies captures PNG de l'émulateur :
+`capture_snes_emulation_assets` pilote Mesen 2 en mode `testrunner` headless,
+navigue jusqu'à une vraie partie puis capture **31 frames de combat** :
 
 ```python
 from src.tools.emulation_capture_tool import capture_snes_emulation_assets
@@ -105,15 +104,17 @@ capture_snes_emulation_assets.invoke({
     "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
     "output_dir": "monjeu/reference/emulation",
 })
-# -> arena.png (vrai fond), fighter.png (personnage détouré), fighter2.png (mirror/teinte)
+# -> arena.png (fond reconstruit), fighter.png, fighter2.png (vrais combattants)
 ```
 
-Le personnage est isolé par composante connectée sur fond noir, avec un alpha doux ;
-le second combattant est le même sprite réel, retourné et teinté pour être distinct.
-Les trois images sont ensuite agrandies ×4 avec `realesrgan-x4plus-anime`, l'alpha
-étant restauré après l'upscaling RGB (`_upscale_rgba`). Aucun sprite n'est dessiné ni
-généré procéduralement. L'ancien extracteur de tuiles 4 bpp / palettes BGR555 reste
-disponible pour l'analyse (`extract_snes_sprites`) mais n'alimente plus le rendu.
+Le fond est reconstruit par **médiane temporelle** des frames (combattants éliminés),
+et les sprites sont détourés par **différence entre frames** (composantes connectées),
+avec un alpha doux. Un repli sur le portrait réel de la cinématique est prévu si la
+partie n'est pas atteinte. Les images sont ensuite agrandies ×4 avec
+`realesrgan-x4plus-anime`, l'alpha étant restauré après l'upscaling RGB
+(`_upscale_rgba`). Aucun sprite n'est dessiné ni généré procéduralement. L'ancien
+extracteur de tuiles 4 bpp / palettes BGR555 reste disponible pour l'analyse
+(`extract_snes_sprites`) mais n'alimente plus le rendu.
 
 `upscale_directory` traite tout un lot en un seul appel GPU. `model` accepte
 `realesrgan-x4plus` (général) ou `realesrgan-x4plus-anime` (sprites/dessins animés).
