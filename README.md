@@ -6,7 +6,7 @@ Plateforme multi-agents open source visant à se rapprocher des capacités de Cl
 (reasoning profond, orchestration de sous-agents, mémoire longue, vision, coding continu)
 avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender.
 
-⚠️ Écart actuel (28/11/2026) après le **P0** : plan typé/validé par le LLM (avec repli déterministe), budget temps/tokens/révisions, validation visuelle obligatoire de l'EXE ; mais 10 agents séquentiels, runs de quelques minutes, pas encore de checkpoints persistants ni de lead/helpers. Fable 5.2 coordonne 1000+ sous-agents sur des sessions de plusieurs heures/jours. Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
+⚠️ Écart actuel (28/11/2026) après le **P1** : plan typé, budget, validation visuelle, checkpoints SQLite avec reprise réelle, graphe de preuves, lead/helpers bornés, timeline JSONL et boucle tool-calling commune. Reste un écart avec Fable 5.2 (1000+ sous-agents, sessions de plusieurs jours, sandbox renforcée). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
 
 ## Stack
 - LLM local : Ollama (DeepSeek-R1, Qwen 3.8, Gemma 4 vision)
@@ -22,6 +22,23 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - SNES : extracteur de tuiles 4 bpp + palettes, upscaling **neuronal local** Real-ESRGAN (GPU Vulkan)
 - Prototype 2.5D : `build_snes_25d_game` assemble sprites HD, scène Godot, HUD, manette universelle et EXE Windows
 - Légal : prototype local autorisé (`ASSET_NOTICE.md`) ; blocage seulement avant diffusion (`strict=True`)
+
+## Orchestration P1
+- **Checkpoints SQLite** : `data/checkpoints.sqlite`, `thread_id` stable, `resume=True` reprend au dernier nœud (`run_master`, `run_master_stream`, HITL).
+- **Graphe de preuves** : table `claims` dans SQLite ; les artifacts produits deviennent des preuves vérifiées par la validation visuelle puis sont réinjectés dans le contexte des agents.
+- **Lead / helpers** : les tâches indépendantes du plan sont exécutées en parallèle borné (`max_parallel_helpers`, 2 par défaut), chaque helper avec un contexte isolé.
+- **Observabilité** : `data/events.jsonl` (`node_start`, `tool_call`, `helper_done`, `validation`, `run_end`…) et onglet Timeline dans l'UI.
+- **Boucle tool-calling commune** : `settings.max_agent_iterations`, outils inconnus neutralisés, synthèse forcée à la sortie.
+
+Reprendre un run ou un projet :
+
+```python
+from src.orchestrator.graph import run_master
+run_master("reprends le jeu", thread_id="dbz_2_5d_test", resume=True)
+
+from src.project.runner import run_project
+run_project(objective="reproduire le jeu", resume=True)
+```
 
 ## Installation
 ```bash

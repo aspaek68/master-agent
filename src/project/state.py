@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import json
-import os
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 
 @dataclass
@@ -19,6 +17,9 @@ class Cycle:
     failed: int = 0
     started_at: str = ""
     ended_at: str = ""
+    node: str = ""
+    checkpoint_id: str = ""
+    artifacts: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -32,6 +33,10 @@ class ProjectState:
     stop_reason: str = ""
     created_at: str = ""
     updated_at: str = ""
+    thread_id: str = ""
+    last_node: str = ""
+    checkpoint_id: str = ""
+    artifacts: list[str] = field(default_factory=list)
     cycles: list[Cycle] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -45,24 +50,27 @@ class ProjectState:
             "stop_reason": self.stop_reason,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
+            "thread_id": self.thread_id,
+            "last_node": self.last_node,
+            "checkpoint_id": self.checkpoint_id,
+            "artifacts": list(self.artifacts),
             "cycles": [asdict(c) for c in self.cycles],
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> "ProjectState":
-        st = cls(
-            objective=d.get("objective", ""),
-            status=d.get("status", "en cours"),
-            cycle=d.get("cycle", 0),
-            max_cycles=d.get("max_cycles", 20),
-            no_progress=d.get("no_progress", 0),
-            final_summary=d.get("final_summary", ""),
-            stop_reason=d.get("stop_reason", ""),
-            created_at=d.get("created_at", ""),
-            updated_at=d.get("updated_at", ""),
-        )
-        for c in d.get("cycles", []):
-            st.cycles.append(Cycle(**c))
+    def from_dict(cls, d: dict) -> ProjectState:
+        fields = {k: d.get(k) for k in (
+            "objective", "status", "cycle", "max_cycles", "no_progress",
+            "final_summary", "stop_reason", "created_at", "updated_at",
+            "thread_id", "last_node", "checkpoint_id",
+        ) if d.get(k) is not None}
+        st = cls(**fields)
+        st.artifacts = list(d.get("artifacts") or [])
+        for c in d.get("cycles", []) or []:
+            if not isinstance(c, dict):
+                continue
+            allowed = {k: v for k, v in c.items() if k in Cycle.__dataclass_fields__}
+            st.cycles.append(Cycle(**allowed))
         return st
 
 

@@ -1,15 +1,15 @@
 """Agent Godot : création de jeux 3D/2D avec Godot 4 (GDScript)."""
 from __future__ import annotations
 
-import subprocess
+import os
 from pathlib import Path
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage
 
 from src.agents.base import BaseAgent
-from src.llm.router import get_llm, invoke_with_retry
+from src.agents.tool_loop import run_tool_loop
 from src.safety.asset_policy import audit_assets
-from src.tools.file_ops import write_file, read_file, list_dir, run_shell
+from src.tools.file_ops import list_dir, read_file, run_shell, write_file
 from src.tools.game_knowledge import GODOT_3D_PLAYBOOK
 from src.tools.godot_tool import (
     build_snes_25d_game,
@@ -17,8 +17,6 @@ from src.tools.godot_tool import (
     export_godot_windows,
     run_godot,
 )
-
-import os
 
 GODOT_EXE = Path(os.getenv("GODOT_PATH", str(Path(__file__).resolve().parents[2] / "tools" / "godot.exe")))
 
@@ -59,7 +57,6 @@ class GodotAgent(BaseAgent):
     def run(self, state: dict) -> dict:
         task = state.get("current_task", state["query"])
         if "build_snes_25d_game" in task:
-            from src.tools.godot_tool import build_snes_25d_game
             msg = build_snes_25d_game.invoke({
                 "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
                 "project_dir": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
@@ -68,29 +65,13 @@ class GodotAgent(BaseAgent):
             })
             return {"results": [f"[godot] {msg}"], "messages": [AIMessage(content=str(msg))]}
         context = state.get("results", [])
-        ctx_str = "\n".join(context[-3:]) if context else ""
-        llm = get_llm("coder", "xhigh").bind_tools(self.tools)
-        msgs = [
-            SystemMessage(content=(
-                self.system_prompt
-                + "\n\nRÈGLE D'EXÉCUTION : appelle les outils (surtout build_snes_25d_game et "
+        ctx_str = "\n".join(str(c)[:1200] for c in context[-3:]) if context else ""
+        return run_tool_loop(
+            self, state, max_iterations=15,
+            extra_context=(
+                "RÈGLE D'EXÉCUTION : appelle les outils (surtout build_snes_25d_game et "
                 "export_godot_windows). Ne donne pas seulement des explications ou du code : "
-                "crée réellement les fichiers et l'EXE aux chemins indiqués."
-            )),
-            SystemMessage(content=(
-                f"DEMANDE ORIGINALE DE L'UTILISATEUR (chemins exacts):\n{state.get('query', '')}\n\n"
+                "crée réellement les fichiers et l'EXE aux chemins indiqués.\n\n"
                 f"CONTEXTE:\n{ctx_str}\n\nGodot exe: {GODOT_EXE}"
-            )),
-            HumanMessage(content=task),
-        ]
-        for _ in range(15):
-            resp = invoke_with_retry(llm, msgs)
-            msgs.append(resp)
-            if not getattr(resp, "tool_calls", None):
-                break
-            for tc in resp.tool_calls:
-                tool = {t.name: t for t in self.tools}[tc["name"]]
-                result = tool.invoke(tc["args"])
-                msgs.append(ToolMessage(content=str(result), tool_call_id=tc["id"]))
-        final = msgs[-1].content if hasattr(msgs[-1], "content") else str(msgs[-1])
-        return {"results": [f"[godot] {final}"], "messages": [AIMessage(content=final)]}
+            ),
+        )

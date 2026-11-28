@@ -2,12 +2,16 @@
 
 P0 : plan typé et validé (plus d'override en dur), budget temps/tokens/révisions,
 validation visuelle obligatoire avant de considérer un EXE comme livré.
+
+P1 : checkpoints SQLite + reprise réelle, graphe de preuves partagé, lead/helpers
+bornés, journal d'événements JSONL.
 """
 from __future__ import annotations
 
 import operator
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, TypedDict
 
@@ -26,6 +30,8 @@ from src.agents.reviewer import ReviewerAgent
 from src.agents.vision import VisionAgent
 from src.agents.writer import WriterAgent
 from src.memory.structured import StructuredMemory
+from src.observability.events import emit
+from src.orchestrator.checkpoint import get_checkpointer
 from src.tools.visual_validation_tool import validate_game_render
 
 
@@ -57,6 +63,9 @@ class MasterState(TypedDict, total=False):
     budget_reason: str
     visual_validation: dict
     artifacts: list[str]
+    thread_id: str
+    resume: bool
+    claim_ids: list[int]
 
 
 AGENTS = {
@@ -82,10 +91,14 @@ def _initial_state(
     max_tokens: int | None = None,
     max_revisions: int | None = None,
     image_path: str = "",
+    thread_id: str = "default",
+    resume: bool = False,
 ) -> MasterState:
     return {
         "query": query,
         "image_path": image_path,
+        "thread_id": thread_id,
+        "resume": resume,
         "memory": memory_ctx,
         "results": [],
         "started_at": time.time(),
@@ -96,6 +109,12 @@ def _initial_state(
         "revisions": 0,
         "budget_exceeded": False,
         "budget_reason": "",
+        "_executed": [],
+        "_attempts": {},
+        "_task_status": {},
+        "artifacts": [],
+        "claim_ids": [],
+        "visual_validation": {},
     }
 
 
@@ -141,7 +160,23 @@ def load_memory(state: MasterState) -> MasterState:
             txt = (txt + "\n" + ctx).strip()
     except Exception:
         pass
+    # P1 : les preuves vérifiées par les agents précédents sont partagées.
+    try:
+        claims = memory.claims_context(state.get("thread_id", "default"))
+        if claims:
+            txt = (txt + "\n" + claims).strip()
+    except Exception:
+        pass
+    emit("memory_loaded", thread_id=state.get("thread_id", "default"), size=len(txt))
     return {"memory": txt}
+
+
+def route_after_load(state: MasterState) -> str:
+    """Reprise : si le checkpoint contient déjà un plan, on saute la replanification."""
+    if state.get("resume") and state.get("plan"):
+        emit("resume", thread_id=state.get("thread_id", "default"), tasks=len(state["plan"]))
+        return "budget_guard"
+    return "plan"
 
 
 def plan(state: MasterState) -> MasterState:
@@ -160,26 +195,14 @@ def plan(state: MasterState) -> MasterState:
         "revisions": 0,
     }
     update.update(_add_usage(state, out))
+    emit("plan", thread_id=state.get("thread_id", "default"), source=update["plan_source"],
+         tasks=len(plan_list), error=update["plan_error"][:200])
     return update
 
 
 def route_next(state: MasterState) -> str:
-    plan_list = state.get("plan", [])
-    executed = set(state.get("_executed", []))
-    attempts = state.get("_attempts", {})
-    status = state.get("_task_status", {})
-    first_unexecuted = None
-    for task in plan_list:
-        tid = task.get("id")
-        if tid in executed or status.get(tid) == "error" and attempts.get(tid, 0) >= 2:
-            continue
-        if first_unexecuted is None:
-            first_unexecuted = tid
-        deps = task.get("depends_on", []) or []
-        if all(d in executed for d in deps):
-            return "execute"
-    # Dépendance circulaire ou tâche en échec : on tente quand même une fois.
-    if first_unexecuted is not None:
+    """Prochain nœud : exécuter une tâche prête, ou valider si le plan est fini."""
+    if _ready_tasks(state) or _fallback_task(state):
         return "execute"
     return "validate"
 
@@ -187,6 +210,9 @@ def route_next(state: MasterState) -> str:
 def route_after_budget(state: MasterState) -> str:
     if state.get("budget_exceeded"):
         return "synthesize"
+    ready = _ready_tasks(state)
+    if len(ready) >= 2:
+        return "lead"
     decision = route_next(state)
     # Une validation déjà terminée ne doit jamais boucler : on passe à la synthèse.
     if decision == "validate" and state.get("visual_validation", {}).get("status") not in (None, "repair_scheduled"):
@@ -204,31 +230,53 @@ def route_after_validate(state: MasterState) -> str:
     return "synthesize"
 
 
-ROUTES = {"execute": "execute", "validate": "validate", "synthesize": "synthesize"}
+ROUTES = {"execute": "execute", "lead": "lead", "validate": "validate", "synthesize": "synthesize"}
 VALIDATE_ROUTES = {"execute": "execute", "synthesize": "synthesize"}
 
 
-def execute_task(state: MasterState) -> MasterState:
-    plan_list = state.get("plan", [])
-    executed = list(state.get("_executed", []))
+def _ready_tasks(state: MasterState) -> list[dict]:
+    """Tâches exécutables : dépendances satisfaites, hors tâches épuisées."""
+    executed = set(state.get("_executed", []))
+    attempts = state.get("_attempts", {})
+    status = state.get("_task_status", {})
+    ready = []
+    for task in state.get("plan", []) or []:
+        tid = task.get("id")
+        if tid in executed or (status.get(tid) == "error" and attempts.get(tid, 0) >= 2):
+            continue
+        if all(d in executed for d in (task.get("depends_on") or [])):
+            ready.append(task)
+    return ready
+
+
+def _fallback_task(state: MasterState) -> dict | None:
+    """Dernier recours si les dépendances forment un cycle : tenter une tâche non épuisée."""
+    executed = set(state.get("_executed", []))
+    attempts = state.get("_attempts", {})
+    status = state.get("_task_status", {})
+    for task in state.get("plan", []) or []:
+        tid = task.get("id")
+        if tid in executed:
+            continue
+        if status.get(tid) == "error" and attempts.get(tid, 0) >= 2:
+            continue
+        return task
+    return None
+
+
+def _execute_one(state: MasterState, target: dict) -> MasterState:
+    """Exécute une tâche avec un contexte isolé et enregistre sa preuve."""
+    tid = target.get("id")
     attempts = dict(state.get("_attempts", {}))
     task_status = dict(state.get("_task_status", {}))
-    target = None
-    for task in plan_list:
-        tid = task.get("id")
-        if tid in executed or (task_status.get(tid) == "error" and attempts.get(tid, 0) >= 2):
-            continue
-        target = task
-        break
-    if target is None:
-        return {}
-    tid = target.get("id")
     attempts[tid] = attempts.get(tid, 0) + 1
     agent_name = target.get("agent", "writer")
     agent = AGENTS.get(agent_name, AGENTS["writer"])
     sub_state = dict(state)
     sub_state["current_task"] = target.get("task", "")
     sub_state["current_agent"] = agent_name
+    emit("helper_start", thread_id=state.get("thread_id", "default"), task_id=tid, agent=agent_name)
+    t0 = time.time()
     failed = False
     try:
         out = agent.run(sub_state)
@@ -239,32 +287,102 @@ def execute_task(state: MasterState) -> MasterState:
         task_status[tid] = "error"
     else:
         task_status[tid] = "ok"
-        if tid not in executed:
-            executed.append(tid)
     # Les artifacts attendus par la tâche sont la source de vérité : pas besoin
     # de deviner un chemin d'EXE dans un texte de log.
     artifacts = list(state.get("artifacts", []))
+    new_artifacts = []
     for path in target.get("expected_artifacts", []) or []:
         try:
             if Path(path).exists() and path not in artifacts:
                 artifacts.append(path)
+                new_artifacts.append(path)
         except (OSError, TypeError):
             continue
+    claim_ids = list(state.get("claim_ids", []))
+    try:
+        evidence = ", ".join(new_artifacts)
+        claim_ids.append(memory.add_claim(
+            state.get("thread_id", "default"), tid, agent_name,
+            str(out.get("results", [""])[0])[:1000], evidence,
+            status="verified" if new_artifacts else "unverified",
+        ))
+    except Exception:
+        pass
     update = {
-        "_executed": executed,
         "_attempts": attempts,
         "_task_status": task_status,
-        "iterations": state.get("iterations", 0) + 1,
+        "iterations": 1,
         "current_agent": agent_name,
         "current_task": target.get("task", ""),
         "artifacts": artifacts,
+        "claim_ids": claim_ids,
     }
+    if not failed:
+        update["_executed"] = list(state.get("_executed", [])) + [tid]
     if "results" in out:
         update["results"] = out["results"]
     if "final_answer" in out:
         update["final_answer"] = out["final_answer"]
     update.update(_add_usage(state, out))
+    emit("helper_done", thread_id=state.get("thread_id", "default"), task_id=tid,
+         agent=agent_name, ok=not failed, artifacts=len(new_artifacts), seconds=round(time.time() - t0, 2))
     return update
+
+
+def execute_task(state: MasterState) -> MasterState:
+    target = _ready_tasks(state)[:1]
+    target = target[0] if target else _fallback_task(state)
+    if target is None:
+        return {}
+    return _execute_one(state, target)
+
+
+def lead_batch(state: MasterState) -> MasterState:
+    """Lead : exécute les helpers indépendants en parallèle borné, avec contexte isolé."""
+    limit = max(2, int(settings.max_parallel_helpers))
+    ready = _ready_tasks(state)[:limit]
+    if len(ready) < 2:
+        return execute_task(state)
+    emit("lead_batch", thread_id=state.get("thread_id", "default"),
+         tasks=[t.get("id") for t in ready], workers=len(ready))
+    with ThreadPoolExecutor(max_workers=len(ready)) as pool:
+        updates = list(pool.map(lambda t: _execute_one(state, t), ready))
+    base_tokens = int(state.get("tokens_used", 0))
+    merged_executed = list(state.get("_executed", []))
+    merged_attempts = dict(state.get("_attempts", {}))
+    merged_status = dict(state.get("_task_status", {}))
+    merged_artifacts = list(state.get("artifacts", []))
+    merged_claims = list(state.get("claim_ids", []))
+    results: list = []
+    tokens_delta = 0
+    for upd in updates:
+        for tid in upd.get("_executed", []):
+            if tid not in merged_executed:
+                merged_executed.append(tid)
+        merged_attempts.update(upd.get("_attempts", {}))
+        merged_status.update(upd.get("_task_status", {}))
+        for path in upd.get("artifacts", []):
+            if path not in merged_artifacts:
+                merged_artifacts.append(path)
+        merged_claims += upd.get("claim_ids", [])
+        results += list(upd.get("results", []))
+        tokens_delta += int(upd.get("tokens_used", base_tokens)) - base_tokens
+    merged: dict = {
+        "_executed": merged_executed,
+        "_attempts": merged_attempts,
+        "_task_status": merged_status,
+        "artifacts": merged_artifacts,
+        "claim_ids": merged_claims,
+        "results": results,
+        "iterations": int(state.get("iterations", 0)) + len(updates),
+        "tokens_used": base_tokens + tokens_delta,
+        "current_agent": "lead",
+        "current_task": f"{len(ready)} helpers indépendants",
+    }
+    for upd in updates:
+        if upd.get("final_answer") and not merged.get("final_answer"):
+            merged["final_answer"] = upd["final_answer"]
+    return merged
 
 
 def budget_guard(state: MasterState) -> MasterState:
@@ -297,19 +415,19 @@ def _find_artifact_paths(state: MasterState) -> tuple[str, str]:
         "",
     )
     blob = " ".join([str(state.get("query", ""))] + [str(r) for r in state.get("results", [])])
-    m = re.search(r"([A-Za-z]:\\(?:[^\\\n]+\\)*[^\\\n]+\.exe)", blob, re.I) if not exe else None
+    m = re.search(r"([A-Za-z]:\\(?:[^\\\n]+\\)*[^\\\n]+\.exe)", blob, re.IGNORECASE) if not exe else None
     if m:
         exe = m.group(1).strip("'\"")
     if not project:
-        m = re.search(r"project_dir[=:]\s*['\"]?([A-Za-z]:\\(?:[^'\"\s,)]+))", blob, re.I)
+        m = re.search(r"project_dir[=:]\s*['\"]?([A-Za-z]:\\(?:[^'\"\s,)]+))", blob, re.IGNORECASE)
         project = m.group(1).strip("'\"") if m else ""
     if not exe:
-        m = re.search(r"(?:exe_path|EXE exporté)\s*[:=]?\s*['\"]?([A-Za-z]:\\(?:[^'\"\s,)]+))", blob, re.I)
+        m = re.search(r"(?:exe_path|EXE exporté)\s*[:=]?\s*['\"]?([A-Za-z]:\\(?:[^'\"\s,)]+))", blob, re.IGNORECASE)
         exe = m.group(1).strip("'\"") if m else ""
     if not project and exe:
         # Le projet porte généralement le même nom que l'EXE, sans l'extension,
         # mais peut aussi être cité séparément dans les logs de l'agent.
-        candidates = [re.sub(r"\.exe$", "", exe, flags=re.I)]
+        candidates = [re.sub(r"\.exe$", "", exe, flags=re.IGNORECASE)]
         candidates += re.findall(r"[A-Za-z]:\\(?:[^'\"\s,)]+)", blob)
         for cand in sorted({c.rstrip("\\") for c in candidates}, key=len, reverse=True):
             if cand.lower() == exe.lower():
@@ -350,6 +468,15 @@ def validate(state: MasterState) -> MasterState:
         wait_seconds=7,
     )
     reasons = str(result.get("vision", {}).get("reasons", ""))[:800]
+    # Le juge visuel transforme les preuves d'artifacts en preuves vérifiées
+    # (elles sont ensuite réinjectées dans le contexte des agents suivants).
+    try:
+        memory.verify_claims(
+            state.get("thread_id", "default"), "visual_validation",
+            "verified" if result["passed"] else "challenged",
+        )
+    except Exception:
+        pass
     update = {"visual_validation": {"status": "ok" if result["passed"] else "failed", **result}}
     if not result["passed"]:
         max_rev = int(state.get("max_revisions", settings.budget_max_revisions))
@@ -429,22 +556,48 @@ def revise(state: MasterState) -> MasterState:
     return update
 
 
+def _traced(name: str, fn):
+    """Trace chaque nœud dans le journal JSONL, sans changer son résultat."""
+
+    def wrapped(state):
+        emit("node_start", node=name, thread_id=state.get("thread_id", "default"))
+        try:
+            out = fn(state)
+            emit("node_done", node=name, thread_id=state.get("thread_id", "default"),
+                 keys=sorted(out.keys()) if isinstance(out, dict) else [])
+            return out
+        except Exception as exc:
+            emit("node_error", node=name, thread_id=state.get("thread_id", "default"),
+                 error=str(exc)[:300])
+            raise
+
+    return wrapped
+
+
 def build_graph(interrupt_before: list[str] | None = None, checkpointer=None):
     g = StateGraph(MasterState)
-    g.add_node("load_memory", load_memory)
-    g.add_node("plan", plan)
-    g.add_node("budget_guard", budget_guard)
-    g.add_node("execute", execute_task)
-    g.add_node("validate", validate)
-    g.add_node("synthesize", synthesize)
-    g.add_node("review", review)
-    g.add_node("revise", revise)
+    nodes = {
+        "load_memory": load_memory,
+        "plan": plan,
+        "budget_guard": budget_guard,
+        "execute": execute_task,
+        "lead": lead_batch,
+        "validate": validate,
+        "synthesize": synthesize,
+        "review": review,
+        "revise": revise,
+    }
+    for name, fn in nodes.items():
+        g.add_node(name, _traced(name, fn))
 
     g.set_entry_point("load_memory")
-    g.add_edge("load_memory", "plan")
+    g.add_conditional_edges(
+        "load_memory", route_after_load, {"plan": "plan", "budget_guard": "budget_guard"}
+    )
     g.add_edge("plan", "budget_guard")
     g.add_conditional_edges("budget_guard", route_after_budget, ROUTES)
     g.add_edge("execute", "budget_guard")
+    g.add_edge("lead", "budget_guard")
     g.add_conditional_edges("validate", route_after_validate, VALIDATE_ROUTES)
     g.add_edge("synthesize", "review")
     g.add_conditional_edges("review", should_revise, {"revise": "revise", "end": END})
@@ -477,6 +630,45 @@ def _save_conversation(mem, thread_id: str, query: str, answer: str) -> None:
         pass
 
 
+def _run_config(thread_id: str) -> dict:
+    return {"configurable": {"thread_id": thread_id}}
+
+
+def _pending_checkpoint(app, config: dict) -> bool:
+    """Vrai si le checkpoint a encore des nœuds à exécuter (P1 reprise)."""
+    try:
+        return bool(getattr(app.get_state(config), "next", None))
+    except Exception:
+        return False
+
+
+def graph_checkpoint_info(thread_id: str) -> dict:
+    """État public du checkpoint pour le runner projet / l'UI."""
+    try:
+        app = build_graph(checkpointer=get_checkpointer())
+        snapshot = app.get_state(_run_config(thread_id))
+        config = getattr(snapshot, "config", {}) or {}
+        return {
+            "pending": bool(getattr(snapshot, "next", None)),
+            "node": ", ".join(getattr(snapshot, "next", ()) or ()) or "terminal",
+            "checkpoint_id": str(config.get("configurable", {}).get("checkpoint_id", "")),
+        }
+    except Exception:
+        return {"pending": False, "node": "inconnu", "checkpoint_id": ""}
+
+
+def _resume_overrides(max_wall_time, max_tokens, max_revisions) -> dict:
+    """Reprend un run sans consommer le budget de la session précédente."""
+    out = {"resume": True, "started_at": time.time(), "budget_exceeded": False}
+    if max_wall_time is not None:
+        out["max_wall_time"] = float(max_wall_time)
+    if max_tokens is not None:
+        out["max_tokens"] = int(max_tokens)
+    if max_revisions is not None:
+        out["max_revisions"] = int(max_revisions)
+    return out
+
+
 def run_master(
     query: str,
     enable_tracing: bool = False,
@@ -485,6 +677,7 @@ def run_master(
     max_tokens: int | None = None,
     max_revisions: int | None = None,
     image_path: str = "",
+    resume: bool = False,
 ) -> dict:
     if enable_tracing:
         try:
@@ -493,12 +686,24 @@ def run_master(
             setup_tracing()
         except Exception:
             pass
+    emit("run_start", thread_id=thread_id, resume=bool(resume), query=str(query)[:200])
     ctx, mem = _conversation_context(thread_id)
-    app = build_graph()
-    state = app.invoke(
-        _initial_state(query, ctx, max_wall_time, max_tokens, max_revisions, image_path),
-        config={"configurable": {"thread_id": thread_id}},
-    )
+    app = build_graph(checkpointer=get_checkpointer())
+    config = _run_config(thread_id)
+    if resume and _pending_checkpoint(app, config):
+        try:
+            app.update_state(config, _resume_overrides(max_wall_time, max_tokens, max_revisions))
+        except Exception:
+            pass
+        emit("checkpoint_resumed", thread_id=thread_id)
+        state = app.invoke(None, config=config)
+    else:
+        state = app.invoke(
+            _initial_state(query, ctx, max_wall_time, max_tokens, max_revisions, image_path,
+                           thread_id=thread_id, resume=resume),
+            config=config,
+        )
+    emit("run_end", thread_id=thread_id, final=str(state.get("final_answer", ""))[:200])
     _save_conversation(mem, thread_id, query, state.get("final_answer", ""))
     return state
 
@@ -511,23 +716,33 @@ def run_master_hitl(
     max_tokens: int | None = None,
     max_revisions: int | None = None,
     image_path: str = "",
+    resume: bool = False,
 ):
-    from langgraph.checkpoint.memory import MemorySaver
-
-    cp = MemorySaver()
-    app = build_graph(interrupt_before=['review'], checkpointer=cp)
-    config = {'configurable': {'thread_id': thread_id}}
+    """HITL sur checkpointer SQLite : l'approbation reprend exactement au nœud `review`."""
+    emit("run_start", thread_id=thread_id, resume=bool(resume), hitl=True, query=str(query)[:200])
+    app = build_graph(interrupt_before=['review'], checkpointer=get_checkpointer())
+    config = _run_config(thread_id)
     ctx, mem = _conversation_context(thread_id)
-    state = app.invoke(
-        _initial_state(query, ctx, max_wall_time, max_tokens, max_revisions, image_path),
-        config=config,
-    )
+    if resume and _pending_checkpoint(app, config):
+        try:
+            app.update_state(config, _resume_overrides(max_wall_time, max_tokens, max_revisions))
+        except Exception:
+            pass
+        emit("checkpoint_resumed", thread_id=thread_id, hitl=True)
+        state = app.invoke(None, config=config)
+    else:
+        state = app.invoke(
+            _initial_state(query, ctx, max_wall_time, max_tokens, max_revisions, image_path,
+                           thread_id=thread_id, resume=resume),
+            config=config,
+        )
     if approve_fn is None:
         approve_fn = lambda s: True
     if approve_fn(state):
         state = app.invoke(None, config=config)
     else:
         state['verdict'] = 'rejected'
+    emit("run_end", thread_id=thread_id, hitl=True, verdict=state.get("verdict", ""))
     _save_conversation(mem, thread_id, query, state.get('final_answer', ''))
     return state
 
@@ -539,18 +754,38 @@ def run_master_stream(
     max_tokens: int | None = None,
     max_revisions: int | None = None,
     image_path: str = "",
+    resume: bool = False,
 ):
     """Version streaming : yield (node, update) à chaque étape."""
+    emit("run_start", thread_id=thread_id, resume=bool(resume), stream=True, query=str(query)[:200])
     ctx, mem = _conversation_context(thread_id)
-    app = build_graph()
-    final_state = _initial_state(query, ctx, max_wall_time, max_tokens, max_revisions, image_path)
-    for event in app.stream(final_state, stream_mode="updates",
-                            config={"configurable": {"thread_id": thread_id}}):
+    app = build_graph(checkpointer=get_checkpointer())
+    config = _run_config(thread_id)
+    if resume and _pending_checkpoint(app, config):
+        try:
+            app.update_state(config, _resume_overrides(max_wall_time, max_tokens, max_revisions))
+        except Exception:
+            pass
+        emit("checkpoint_resumed", thread_id=thread_id, stream=True)
+        source = None
+    else:
+        source = _initial_state(query, ctx, max_wall_time, max_tokens, max_revisions, image_path,
+                                thread_id=thread_id, resume=resume)
+    final_state = dict(source or {})
+    for event in app.stream(source, stream_mode="updates", config=config):
         for node, update in event.items():
             if isinstance(update, dict):
                 if "results" in update:
                     final_state.setdefault("results", []).extend(update["results"])
                 final_state.update({k: v for k, v in update.items() if k != "results"})
             yield (node, update)
+    try:
+        snapshot = app.get_state(config)
+        if isinstance(snapshot.values, dict):
+            final_state.update(snapshot.values)
+    except Exception:
+        pass
+    emit("run_end", thread_id=thread_id, stream=True,
+         final=str(final_state.get("final_answer", ""))[:200])
     _save_conversation(mem, thread_id, query, final_state.get("final_answer", ""))
     yield ("done", final_state)

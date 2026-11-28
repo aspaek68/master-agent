@@ -48,7 +48,7 @@ def main() -> int:
 
     def record(node: str, update, dt: float) -> None:
         events.append({"node": node, "seconds": round(dt, 2)})
-        if node == "execute" and isinstance(update, dict):
+        if node in ("execute", "lead") and isinstance(update, dict):
             agent = str(update.get("current_agent", "inconnu"))
             agent_times[agent] = agent_times.get(agent, 0.0) + dt
         if node == "plan" and isinstance(update, dict):

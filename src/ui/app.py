@@ -1,4 +1,4 @@
-"""Interface Streamlit pour le Master Agent (streaming + upload d'images)."""
+"""Interface Streamlit du Master Agent (streaming, reprise, timeline P1)."""
 from __future__ import annotations
 
 import sys
@@ -9,7 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import streamlit as st
 
-from src.orchestrator.graph import run_master, run_master_stream
+from config.settings import settings
+from src.observability.events import tail_events
+from src.orchestrator.graph import graph_checkpoint_info, run_master, run_master_stream
 
 st.set_page_config(page_title="Master Agent", page_icon="🧠", layout="wide")
 st.title("🧠 Master Agent — inspiré de Claude Fable 5.2")
@@ -18,87 +20,130 @@ if "history" not in st.session_state:
     st.session_state.history = []
 if "thread_id" not in st.session_state:
     st.session_state.thread_id = "default"
+if "last_state" not in st.session_state:
+    st.session_state.last_state = {}
 
 with st.sidebar:
     st.header("Options")
     thread_id = st.text_input("Thread ID", value=st.session_state.thread_id)
     st.session_state.thread_id = thread_id
     stream_mode = st.checkbox("Streaming", value=True)
+    resume = st.checkbox("Reprendre le checkpoint", value=False,
+                         help="Reprend au dernier nœud du même Thread ID avec les preuves déjà produites.")
     uploaded = st.file_uploader("Image (optionnel)", type=["png", "jpg", "jpeg", "webp"])
-    st.caption("Budget du run (P0)")
+    st.caption("Budget du run")
     wall_minutes = st.number_input("Temps max (minutes)", min_value=1, max_value=240, value=30)
     token_budget = st.number_input("Tokens max (estimation)", min_value=1000, max_value=1_000_000,
                                    value=200_000, step=1000)
     revision_budget = st.number_input("Révisions max", min_value=0, max_value=5, value=2)
+    helpers = st.number_input("Helpers lead en parallèle", min_value=2, max_value=4, value=2)
+    settings.max_parallel_helpers = int(helpers)
     budget_kwargs = {
         "max_wall_time": wall_minutes * 60,
         "max_tokens": token_budget,
         "max_revisions": revision_budget,
+        "resume": resume,
     }
+    info = graph_checkpoint_info(thread_id)
+    st.caption(
+        f"Checkpoint : `{info['node']}` "
+        f"({'à reprendre' if info['pending'] else 'terminé'})"
+    )
 
 query = st.text_area("Votre requête", height=120, placeholder="Ex: Crée un jeu de serpent en Python avec tests...")
 
-col1, col2 = st.columns([1, 4])
-with col1:
+tab_run, tab_timeline, tab_evidence = st.tabs(["Run", "Timeline", "Validation / Preuves"])
+
+image_path = None
+if uploaded is not None:
+    tmp = Path(tempfile.gettempdir()) / uploaded.name
+    tmp.write_bytes(uploaded.read())
+    image_path = str(tmp)
+
+with tab_run:
     run_btn = st.button("🚀 Lancer", type="primary")
-
-if run_btn and query.strip():
-    image_path = None
-    if uploaded is not None:
-        tmp = Path(tempfile.gettempdir()) / uploaded.name
-        tmp.write_bytes(uploaded.read())
-        image_path = str(tmp)
-
-    full_query = query.strip()
-
     status = st.empty()
     progress = st.empty()
     final_box = st.empty()
 
-    if stream_mode:
-        results_acc = []
-        final_answer = ""
-        for node, update in run_master_stream(
-            full_query, thread_id=thread_id, image_path=image_path or "", **budget_kwargs
-        ):
-            if node == "done":
-                final_answer = update.get("final_answer", "")
-                break
-            status.markdown(f"**Étape :** `{node}`")
-            if isinstance(update, dict) and "results" in update:
-                results_acc.extend(update["results"])
-            progress.markdown("\n".join(f"- {r[:200]}" for r in results_acc[-8:]))
-        final_box.markdown("### Réponse finale\n" + (final_answer or "_(aucune)_"))
-        validation = (final_state or {}).get("visual_validation", {})
-        if validation:
-            st.subheader("Validation visuelle")
-            st.json(validation)
-    else:
-        with st.spinner("Les agents travaillent..."):
-            try:
-                state = run_master(
-                    full_query, thread_id=thread_id, image_path=image_path or "", **budget_kwargs
-                )
-                st.success("Terminé")
-                st.subheader("Plan")
-                st.json(state.get("plan", []))
-                st.subheader("Résultats intermédiaires")
-                for r in state.get("results", []):
-                    st.markdown(f"- {r[:500]}")
-                st.subheader("Réponse finale")
-                st.markdown(state.get("final_answer", ""))
-                st.subheader("Review")
-                st.code(state.get("review", ""), language="json")
-                if state.get("visual_validation"):
-                    st.subheader("Validation visuelle")
-                    st.json(state["visual_validation"])
-                if state.get("budget_exceeded"):
-                    st.warning("Budget épuisé : " + state.get("budget_reason", ""))
-            except Exception as e:
-                st.error(f"Erreur: {e}")
-                import traceback
+    if run_btn and query.strip():
+        full_query = query.strip()
+        if stream_mode:
+            results_acc = []
+            last_state = {}
+            for node, update in run_master_stream(
+                full_query, thread_id=thread_id, image_path=image_path or "", **budget_kwargs
+            ):
+                if node == "done":
+                    last_state = update if isinstance(update, dict) else {}
+                    break
+                status.markdown(f"**Étape :** `{node}`")
+                if isinstance(update, dict) and "results" in update:
+                    results_acc.extend(str(r) for r in update["results"])
+                progress.markdown("\n".join(f"- {r[:200]}" for r in results_acc[-8:]))
+            final_answer = last_state.get("final_answer", "")
+            final_box.markdown("### Réponse finale\n" + (final_answer or "_(aucune)_"))
+            st.session_state.last_state = last_state
+        else:
+            with st.spinner("Les agents travaillent..."):
+                try:
+                    state = run_master(
+                        full_query, thread_id=thread_id, image_path=image_path or "", **budget_kwargs
+                    )
+                    st.session_state.last_state = state
+                    st.success("Terminé")
+                    st.subheader("Plan")
+                    st.json(state.get("plan", []))
+                    st.subheader("Résultats intermédiaires")
+                    for r in state.get("results", []):
+                        st.markdown(f"- {str(r)[:500]}")
+                    st.subheader("Réponse finale")
+                    st.markdown(state.get("final_answer", ""))
+                    st.subheader("Review")
+                    st.code(str(state.get("review", "")), language="json")
+                    if state.get("budget_exceeded"):
+                        st.warning("Budget épuisé : " + str(state.get("budget_reason", "")))
+                except Exception as exc:
+                    st.error(f"Erreur: {exc}")
+                    import traceback
 
-                st.code(traceback.format_exc())
+                    st.code(traceback.format_exc())
+    elif st.session_state.last_state:
+        final_box.markdown(
+            "### Dernière réponse\n" + str(st.session_state.last_state.get("final_answer", "_(aucune)_"))
+        )
+
+with tab_timeline:
+    events = tail_events(200)
+    if events:
+        st.caption(f"{len(events)} derniers événements JSONL (`data/events.jsonl`)")
+        rows = [
+            {
+                "ts": e.get("ts", ""),
+                "event": e.get("event", ""),
+                "thread": e.get("thread_id", ""),
+                "détail": " ".join(f"{k}={v}" for k, v in e.items()
+                                   if k not in ("ts", "event", "thread_id"))[:240],
+            }
+            for e in events
+        ]
+        st.dataframe(rows, use_container_width=True, hide_index=True)
+    else:
+        st.info("Aucun événement pour l'instant. Lance un run pour alimenter la timeline.")
+
+with tab_evidence:
+    state = st.session_state.last_state or {}
+    st.subheader("Validation visuelle")
+    st.json(state.get("visual_validation", {}) or {})
+    st.subheader("Artifacts")
+    st.json(state.get("artifacts", []) or [])
+    st.subheader("Graphe de preuves (claims)")
+    try:
+        from src.orchestrator.graph import memory
+
+        st.json(memory.get_claims(thread_id, n=20))
+    except Exception as exc:
+        st.caption(f"Claims indisponibles : {exc}")
 
 st.divider()
-st.caption("Modèles: Groq (gratuit) + Ollama local. 100% open source. Mémoire persistante par thread_id.")
+st.caption("Modèles: Groq (gratuit) + Ollama local. 100% open source. Checkpoints SQLite et timeline locale.")

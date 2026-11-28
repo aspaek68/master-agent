@@ -35,33 +35,44 @@ Le P0 complet est en place dans le code :
    - Upload d'image : passage de `image_path` dans l'état au lieu du marqueur texte `[IMAGE: ...]` jamais lu par l'agent vision.
    - `config` `thread_id` passe désormais à `invoke`/`stream`.
 
-5. **Tests** (`tests/test_p0_architecture.py`) : 9 contrats sans LLM ni réseau couvrent le plan dynamique, le repli, les dépendances, le budget, les révisions, la détection d'artifacts, le rejet d'image noire et la planification d'une réparation visuelle.
+5. **Tests** (`tests/test_p0_architecture.py`) : 13 contrats sans LLM ni réseau couvrent le plan dynamique, le repli, les dépendances, le budget, les révisions, la détection d'artifacts, le rejet d'image noire et la planification d'une réparation visuelle.
 
-## Écart restant avec Fable (après P0)
+## P1 — IMPLÉMENTÉ
+
+1. **Checkpoints + reprise réelle** (`src/orchestrator/checkpoint.py`, `graph.py`, `src/project/runner.py`, `src/project/state.py`)
+   - `SqliteSaver` dans `data/checkpoints.sqlite` pour `run_master`, `run_master_stream` et `run_master_hitl` (plus de `MemorySaver` volatile).
+   - `resume=True` reprend au dernier nœud avec le plan, les artifacts et le budget réinitialisé ; le runner projet persiste `thread_id`, `node`, `checkpoint_id` et artifacts dans `.master/projects/<slug>.json`.
+2. **Graphe de preuves partagé** (`src/memory/structured.py`, `graph.py`)
+   - Table `claims` (`agent`, `claim`, `evidence_path`, `verified_by`, `status`), accès sérialisé par verrou pour les helpers concurrents.
+   - Chaque tâche enregistre une preuve liée à ses `expected_artifacts` ; la validation visuelle la passe en `verified` (ou `challenged`) et `load_memory` réinjecte les preuves vérifiées dans le contexte.
+3. **Lead / helpers dynamiques** (`graph.py`, `config/settings.py`)
+   - Nœud `lead` : tâches indépendantes exécutées en parallèle borné (`max_parallel_helpers=2`), contexte isolé par helper, résultats/artifacts/claims fusionnés sans écraser l'historique.
+   - Garde anti-boucle conservée : dépendances cycliques passent par un helper de secours, puis validation.
+4. **Observabilité** (`src/observability/events.py`, `src/ui/app.py`)
+   - Journal JSONL `data/events.jsonl` : `run_start`, `node_start/done`, `lead_batch`, `helper_start/done`, `tool_call`, `checkpoint_resumed`, `run_end`.
+   - UI Streamlit en 3 onglets : Run, Timeline, Validation / Preuves ; bouton « Reprendre le checkpoint » et réglage du nombre de helpers.
+5. **Boucle tool-calling commune** (`src/agents/tool_loop.py`, `src/agents/*.py`)
+   - Une seule boucle remplace les six implémentations ; limite lue depuis `settings.max_agent_iterations`, outils inconnus neutralisés, synthèse forcée si la boucle finit sur un `ToolMessage`.
+
+Tests P1 (`tests/test_p1_architecture.py`) : 8 contrats sans LLM ni réseau. Suite totale : **40 tests passés**.
+
+## Écart restant avec Fable (après P1)
 
 | Axe | Fable 5.2 | Master Agent après P0 |
 |---|---|---|
-| Orchestration | Lead auto-organise 1000+ sous-agents, rôles dynamiques | 10 agents, plan typé, exécution séquentielle, dépendances respectées |
-| Long-horizon | Sessions de plusieurs heures/jours, checkpoints persistants | Budget 30 min par défaut, 2 révisions, pas encore de reprise au checkpoint |
-| Mémoire partagée | Graphe de preuves, contexte 1M, preserved thinking | SQLite + VectorStore + RAG, pas encore de table `claims` vérifiée |
-| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + **validation visuelle obligatoire** + tests unitaires |
-| Observabilité | Traçage de chaque décision | Logs stdout + états structurés (`plan_source`, `visual_validation`, `budget_reason`) ; timeline UI à faire |
+| Orchestration | Lead auto-organise 1000+ sous-agents, rôles dynamiques | 10 agents, plan typé, lead/helpers jusqu'à 4 en parallèle, dépendances respectées |
+| Long-horizon | Sessions de plusieurs heures/jours, checkpoints persistants | Checkpoints SQLite + reprise réelle par `thread_id` ; budget 30 min et 2 révisions par défaut |
+| Mémoire partagée | Graphe de preuves, contexte 1M, preserved thinking | SQLite + VectorStore + RAG + table `claims` vérifiée par la validation visuelle |
+| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + 40 tests unitaires |
+| Observabilité | Traçage de chaque décision | Journal JSONL de chaque nœud/outil + timeline Streamlit + états structurés |
 | Sécurité | Classifiers, audits sandbox-escape | HITL simple, `strict=True`, subprocess ; registre d'outils et sandbox renforcée à faire |
 
-## P1 — à faire ensuite
+## P2 — à faire ensuite
 
-1. **Checkpoints + reprise réelle** — `SqliteSaver` avec `config={"configurable":{"thread_id"}}` sur tous les runs ; `resume` reprend au dernier nœud avec les artifacts déjà produits. `src/project/state.py`, `src/project/runner.py`, `graph.py`.
-2. **Graphe de preuves partagé** — table `claims` (`agent`, `claim`, `evidence_path`, `verified_by`, `status`) ; un agent n'avance qu'avec une preuve vérifiable. `src/memory/structured.py`, `graph.py`.
-3. **Lead / helpers dynamiques** — un agent `lead` découpe l'objectif et lance des helpers avec contexte isolé. `src/agents/base.py`, `graph.py`.
-4. **Observabilité** — événements JSONL (`agent_start`, `tool_call`, `validation`, `budget`) et timeline dans Streamlit. `src/observability/tracing.py`, `src/ui/app.py`.
-5. **Boucle tool-calling commune** — `settings.max_agent_iterations` n'est jamais lu ; 6 boucles différentes ; synthèse forcée à la sortie au lieu de renvoyer le dernier `ToolMessage`. `src/agents/tool_loop.py`, `src/agents/*.py`.
-
-## P2 — long terme
-
-6. Parallélisme borné (2–3 agents max, limite GPU/CPU local).
-7. Registre d'outils avec niveaux de risque, timeout, audit d'invocation, HITL avant `run_shell`/écriture hors workspace.
-8. Sandbox Docker obligatoire pour le code généré, sans fallback local silencieux.
-9. Routeur LLM local-first configurable avec circuit-breaker et cache de santé (le routeur actuel est cloud-first et sonde le réseau à chaque `get_llm`).
+1. Registre d'outils avec niveaux de risque, timeout, audit d'invocation, HITL avant `run_shell`/écriture hors workspace.
+2. Sandbox Docker obligatoire pour le code généré, sans fallback local silencieux.
+3. Routeur LLM local-first configurable avec circuit-breaker et cache de santé (le routeur actuel est cloud-first et sonde le réseau à chaque `get_llm`).
+4. Vérificateurs dédiés par type d'artifact (audio, code, scènes Godot) en plus du juge visuel.
 
 ## Ce que je ne promets pas
 
@@ -69,10 +80,10 @@ Le P0 complet est en place dans le code :
 - 1000 agents sur la machine : objectif réaliste ≈ une dizaine d'agents bien coordonnés, avec reprise et validation.
 - Remplacer la ROM fournie par des assets générés : l'utilisateur a demandé les vrais sprites de la ROM.
 
-## Vérification du P0
+## Vérification P0 + P1
 
 ```bash
-python -m pytest -q tests/test_p0_architecture.py
+python -m pytest -q
 python scripts/run_full_game_test.py
 ```
 

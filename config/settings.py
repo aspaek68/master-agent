@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     budget_max_tokens: int = 200_000      # estimation tokens, pas facturation
     budget_max_revisions: int = 2         # boucles de révision, indépendant des tâches
 
+    # Orchestration P1
+    max_parallel_helpers: int = 2         # helpers lead exécutés au plus en parallèle
+
     # Génération d'assets (gratuit / local)
     blender_path: str = r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
     psxpackager_path: str = str(Path(__file__).resolve().parents[1] / "tools" / "psxpackager" / "psxpackager.exe")

@@ -1,4 +1,9 @@
-"""Boucle d'outils partagée par les agents spécialisés (assets, Blender...)."""
+"""Boucle tool-calling commune à tous les agents outillés (P1).
+
+Une seule implémentation remplace les six boucles divergentes : limite lue dans
+`settings.max_agent_iterations`, outils inconnus neutralisés, et synthèse forcée
+si la boucle se termine sur un résultat d'outil.
+"""
 from __future__ import annotations
 
 import re
@@ -6,7 +11,9 @@ from pathlib import Path
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
+from config.settings import settings
 from src.llm.router import get_llm, invoke_with_retry
+from src.observability.events import emit
 
 
 def _sanitize(text: str, agent) -> str:
@@ -21,10 +28,27 @@ def _sanitize(text: str, agent) -> str:
     return text
 
 
-def run_tool_loop(agent, state: dict, max_iterations: int = 15, extra_context: str = "") -> dict:
+def _final_text(agent, messages: list) -> str:
+    """Renvoie une vraie synthèse, jamais le contenu brut du dernier ToolMessage."""
+    last = messages[-1] if messages else None
+    if last is not None and not isinstance(last, ToolMessage):
+        content = getattr(last, "content", "")
+        if str(content).strip():
+            return str(content)
+    summary = messages + [HumanMessage(content=(
+        "Les outils ont été exécutés. Résume les résultats obtenus et l'état final "
+        "du travail en français, sans appeler d'outil."
+    ))]
+    response = invoke_with_retry(get_llm(agent.role, agent.effort), summary)
+    return str(getattr(response, "content", response) or "")
+
+
+def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_context: str = "") -> dict:
+    limit = int(max_iterations if max_iterations is not None else settings.max_agent_iterations)
     task = _sanitize(state.get("current_task", state["query"]), agent)
-    # Chemin de reproduction 2.5HD : exécution déterministe des outils, sans
-    # dépendre du choix de la LLM (Groq 400/429 et appels d'outils non fiables).
+    emit("agent_start", agent=agent.name, iterations=limit, task=str(task)[:240])
+    # Chemin de reproduction 2.5HD : exécution déterministe des
+    # outils, sans dépendre du choix de la LLM (Groq 400/429 et appels d'outils non fiables).
     if "capture_snes_emulation_assets" in task and agent.name == "assets":
         from src.tools.emulation_capture_tool import capture_snes_emulation_assets
         from src.tools.godot_tool import _upscale_rgba
@@ -48,6 +72,7 @@ def run_tool_loop(agent, state: dict, max_iterations: int = 15, extra_context: s
             else:
                 # Les personnages ont un alpha détouré : le conserver après l'upscaling.
                 msg += "\n" + str(_upscale_rgba(src, dst, 4, "realesrgan-x4plus-anime"))
+        emit("agent_done", agent=agent.name, deterministic=True)
         return {"results": [f"[{agent.name}] {msg}"], "messages": [AIMessage(content=msg)]}
     if "build_snes_25d_game" in task and agent.name == "godot":
         from src.tools.godot_tool import build_snes_25d_game
@@ -57,7 +82,9 @@ def run_tool_loop(agent, state: dict, max_iterations: int = 15, extra_context: s
             "exe_path": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",
             "scale": 4,
         })
+        emit("agent_done", agent=agent.name, deterministic=True)
         return {"results": [f"[{agent.name}] {msg}"], "messages": [AIMessage(content=msg)]}
+
     query = _sanitize(state.get("query", ""), agent)
     context = state.get("results", [])
     ctx_str = _sanitize("\n".join(str(c)[:1200] for c in context[-4:]) if context else "(vide)", agent)
@@ -76,20 +103,26 @@ def run_tool_loop(agent, state: dict, max_iterations: int = 15, extra_context: s
         HumanMessage(content=task),
     ]
     tool_map = {t.name: t for t in agent.tools}
-    for _ in range(max_iterations):
+    tool_calls = 0
+    for _ in range(max(1, limit)):
         resp = invoke_with_retry(llm, msgs)
         msgs.append(resp)
         if not getattr(resp, "tool_calls", None):
             break
         for tc in resp.tool_calls:
             tool = tool_map.get(tc["name"])
+            ok = tool is not None
             if tool is None:
                 result = f"Outil inconnu: {tc['name']}"
             else:
                 try:
                     result = tool.invoke(tc["args"])
-                except Exception as e:
-                    result = f"Erreur outil {tc['name']}: {e}"
+                except Exception as exc:
+                    ok = False
+                    result = f"Erreur outil {tc['name']}: {exc}"
+            tool_calls += 1
+            emit("tool_call", agent=agent.name, tool=tc["name"], ok=ok)
             msgs.append(ToolMessage(content=str(result)[:12000], tool_call_id=tc["id"]))
-    final = msgs[-1].content if hasattr(msgs[-1], "content") else str(msgs[-1])
+    final = _final_text(agent, msgs)
+    emit("agent_done", agent=agent.name, deterministic=False, tool_calls=tool_calls)
     return {"results": [f"[{agent.name}] {final}"], "messages": [AIMessage(content=final)]}
