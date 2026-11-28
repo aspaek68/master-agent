@@ -19,6 +19,11 @@ create_3d_model.invoke({"kind": "jet", "output_dir": "monjeu/models", "name": "p
 Pour un modèle sur mesure, `run_blender_script` exécute un script `bpy` (sans réseau ni
 commandes système).
 
+Détail supérieur / modèles libres :
+- `sculpt_model(kind, subdiv=2, strength=0.3)` : subdivision + displacement procedurale.
+- `heightmap_to_model(image_path, subdiv=48)` : convertit une image de profondeur en relief 3D.
+- `import_free_model(model_path)` : normalise un `.obj`/`.fbx`/`.glb` CC0 en `.glb` Godot.
+
 ## 2. Textures PBR — agent `assets`
 
 `generate_texture` crée 4 PNG (albedo, normal, roughness, metallic) avec numpy/PIL,
@@ -30,16 +35,22 @@ from src.tools.texture_tool import generate_texture
 generate_texture.invoke({"material": "metal", "output_dir": "monjeu/textures", "name": "jet_body"})
 ```
 
-`generate_image_sd` permet d'obtenir des images photorealistes via l'API gratuite de
-Hugging Face ; elle nécessite `HUGGINGFACE_API_KEY` dans `.env` et retourne un message
-explicite si la clé ou le quota manque. Les quotas HF sont limités : les textures
-procédurales restent le mode par défaut.
+**Plus aucune dépendance obligatoire à une clé API** : `generate_image(prompt, output_path)`
+essaie successivement Hugging Face (si `HUGGINGFACE_API_KEY` est présent), Pollinations
+(service image gratuit sans clé, validé en réel), puis `generate_image_local` (hors réseau :
+`skybox`, `landscape`, `jet_sprite`, `ui_panel`, `gradient`). `generate_image_sd` reste
+disponible pour un contrôle explicite du modèle HF.
 
 ## 3. Audio — agent `assets`
 
 `generate_sound` synthétise des WAV : `jet_engine`, `explosion`, `laser`, `gunfire`,
 `wind`, `rain`, `beep`, `footstep`, `music_loop`, `thunder`. `download_audio` permet
 d'ajouter un son libre (vérifier la licence, limite 20 Mo).
+
+Pour des modèles/textures tiers, `list_free_asset_sources` liste Kenney, Quaternius,
+Poly Pizza, ambientCG, OpenGameArt (CC0) et Freesound (CC0). `download_free_asset(url, ...)`
+télécharge le fichier et écrit automatiquement `LICENSES.md` + `asset_manifest.jsonl` avec
+la source et le hash SHA-256.
 
 ## 4. Référence PS1 — agent `assets` (analyse uniquement)
 
@@ -56,9 +67,15 @@ extract_ps1_file.invoke({"iso_path": ..., "internal_path": "/ACE2.DAT;1", "outpu
 PSXPackager est installé dans `tools/psxpackager/` (v1.7.0, compatible .NET 8).
 `pycdlib` lit l'ISO après conversion des secteurs 2352 en secteurs 2048.
 
+Formats propriétaires désormais décodables (toujours en référence) :
+- `tim_to_png` / `extract_tim_from_binary` : images TIM 4/8 bits (CLUT) et 16/24 bits,
+  analyse en flux par blocs de 8 Mo (testé sur `ACE2.DAT`, 98 Mo).
+- `xa_to_wav` : audio CD-XA ADPCM 4/8 bits, mono/stéréo, 37728/18900 Hz.
+
 ⚠️ **Légal** : l'extraction sert à analyser la structure d'un jeu (gameplay, niveaux,
-palettes) pour créer une œuvre originale. N'incorporez pas d'assets extraits d'un titre
-commercial dans un jeu distribué.
+palettes) pour créer une œuvre originale. `check_asset_source` bloque tout fichier issu de
+`reference/` ou d'une image disque, et `audit_assets(project_dir)` scanne les `.gd/.tscn`
+avant livraison. Les agents `assets` et `godot` appellent cet audit automatiquement.
 
 ## 5. Assemblage — agent `godot`
 
@@ -70,11 +87,12 @@ les scènes et scripts puis valide avec :
 run_godot.invoke({"project_dir": "monjeu"})
 ```
 
-## Limites restantes
+## Limites résiduelles (honnêtes)
 
-- Les modèles générés sont **stylisés/procéduraux** : pas de modélisation artistique AAA.
-- Le PBR procédural donne des matériaux propres, pas des scans photogrammétriques.
-- Stable Diffusion dépend d'un token HF et de quotas gratuits.
-- Les formats d'assets PS1 propriétaires (TIM, modèles, séquences XA) nécessitent encore
-  un convertisseur spécialisé pour être réutilisés tels quels ; l'inspiration reste possible
-  via les fichiers extraits.
+- `sculpt_model`/`heightmap_to_model` ajoutent du détail géométrique, mais ne remplacent
+  **pas un artiste 3D** : pas de sculpt manuel ni de retopologie AAA automatique.
+- `generate_image` dégrade gracieusement vers le local, mais Pollinations est un service
+  externe : hors réseau, seules les images procédurales sont disponibles.
+- TIM/XA sont décodables pour analyse ; les modèles 3D PS1 propriétaires restent des
+  données brutes (pas de convertisseur de géométrie dédié).
+- L'audit légal est une aide, pas un garant juridique : vérifiez la licence d'un tiers.

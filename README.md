@@ -12,8 +12,10 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - UI : Streamlit (streaming, upload d'images)
 - Sandbox code : Docker ou subprocess isolé
 - Jeux : Godot 4.7.2, Blender 5.3, arcade, pyglet, moderngl, tcod, PyOpenGL
-- Assets : textures PBR procédurales, audio procédural, Stable Diffusion optionnel (HF)
-- PS1 : PSXPackager (PBP → BIN/CUE) + pycdlib (ISO → fichiers)
+- Assets : textures PBR procédurales, audio procédural, images (HF → Pollinations sans clé → local)
+- 3D : Blender headless (`.glb`), sculpture par displacement, heightmap → relief, import CC0
+- PS1 : PSXPackager (PBP → BIN/CUE) + pycdlib (ISO → fichiers) + décodeurs TIM/XA
+- Légal : `check_asset_source` / `audit_assets` bloquent tout asset extrait dans le jeu livré
 
 ## Installation
 ```bash
@@ -35,9 +37,9 @@ Le planificateur choisit les agents et l'orchestrateur les enchaîne dans `src/o
 
 ## Pipeline de création de jeu 3D
 Voir [`docs/GAME_ASSETS.md`](docs/GAME_ASSETS.md). En résumé :
-1. `assets` : textures PBR + sons (+ références PS1 éventuelles)
-2. `blender` : modèles `.glb`
-3. `godot` : scènes, GDScript, vérification `--headless --quit`
+1. `assets` : textures PBR, images, sons, modèles libres CC0 (+ références PS1 isolées)
+2. `blender` : modèles `.glb`, sculpture haute densité, reliefs
+3. `godot` : scènes, GDScript, vérification `--headless --quit`, audit légal
 
 ## Cas d'usage
 - Codeur de jeux continu (2D/3D, génération + tests + itération)

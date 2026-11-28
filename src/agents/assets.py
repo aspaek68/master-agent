@@ -3,10 +3,23 @@ from __future__ import annotations
 
 from src.agents.base import BaseAgent
 from src.agents.tool_loop import run_tool_loop
+from src.safety.asset_policy import audit_assets, check_asset_source
 from src.tools.audio_tool import download_audio, generate_sound, list_sound_presets
+from src.tools.blender_tool import heightmap_to_model, import_free_model, sculpt_model
 from src.tools.file_ops import read_file, write_file, list_dir
+from src.tools.free_assets_tool import download_free_asset, list_free_asset_sources
 from src.tools.game_knowledge import GODOT_3D_PLAYBOOK
-from src.tools.ps1_tool import extract_pbp, extract_ps1_file, inspect_pbp, list_ps1_files, bin_to_iso
+from src.tools.image_tool import generate_image, generate_image_local, list_image_kinds
+from src.tools.ps1_tool import (
+    bin_to_iso,
+    extract_ps1_file,
+    extract_pbp,
+    extract_tim_from_binary,
+    inspect_pbp,
+    list_ps1_files,
+    tim_to_png,
+    xa_to_wav,
+)
 from src.tools.texture_tool import generate_image_sd, generate_texture, list_texture_presets
 
 
@@ -17,20 +30,28 @@ class AssetsAgent(BaseAgent):
             role="coder",
             system_prompt=(
                 "Tu es un directeur artistique technique. Tu produis des assets gratuits et libres pour un jeu Godot : "
-                "textures PBR (generate_texture), images optionnelles via Stable Diffusion (generate_image_sd, "
-                "nécessite une clé Hugging Face), effets sonores et boucles (generate_sound), "
-                "et extraction d'assets d'une image PS1 à titre de RÉFÉRENCE uniquement "
-                "(inspect_pbp, extract_pbp, bin_to_iso, list_ps1_files, extract_ps1_file). "
-                "Range les fichiers dans <projet>/textures, <projet>/audio, <projet>/reference. "
+                "textures PBR (generate_texture), images (generate_image : HF -> Pollinations sans clé -> local ; "
+                "generate_image_local en secours hors réseau), effets sonores (generate_sound), "
+                "modèles haute densité (sculpt_model), relief depuis une image (heightmap_to_model), "
+                "import de modèles CC0 (download_free_asset puis import_free_model), "
+                "et extraction d'assets PS1 à titre de RÉFÉRENCE uniquement "
+                "(inspect_pbp, extract_pbp, bin_to_iso, list_ps1_files, extract_ps1_file, tim_to_png, "
+                "extract_tim_from_binary, xa_to_wav). "
+                "Range les fichiers dans <projet>/textures, <projet>/audio, <projet>/models et <projet>/reference. "
                 "AVERTISSEMENT : n'intègre jamais dans un jeu distribué des assets extraits d'un titre commercial. "
-                "Préfère des formes/couleurs procédurales originales et vérifie la licence de tout fichier téléchargé. "
-                "Explique brièvement tes choix en français."
+                "Avant de terminer, appelle check_asset_source sur chaque asset importé et audit_assets sur le projet ; "
+                "corrige tous les avertissements. Préfère des assets originaux ou CC0 et trace les licences."
                 "\n\n" + GODOT_3D_PLAYBOOK
             ),
             tools=[
                 generate_texture, list_texture_presets, generate_image_sd,
+                generate_image, generate_image_local, list_image_kinds,
                 generate_sound, list_sound_presets, download_audio,
+                sculpt_model, heightmap_to_model, import_free_model,
+                download_free_asset, list_free_asset_sources,
                 inspect_pbp, extract_pbp, bin_to_iso, list_ps1_files, extract_ps1_file,
+                tim_to_png, extract_tim_from_binary, xa_to_wav,
+                check_asset_source, audit_assets,
                 read_file, write_file, list_dir,
             ],
             effort="xhigh",

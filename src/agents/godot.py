@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from src.agents.base import BaseAgent
 from src.llm.router import get_llm
+from src.safety.asset_policy import audit_assets
 from src.tools.file_ops import write_file, read_file, list_dir, run_shell
 from src.tools.game_knowledge import GODOT_3D_PLAYBOOK
 from src.tools.godot_tool import run_godot, create_godot_project
@@ -32,10 +33,12 @@ class GodotAgent(BaseAgent):
                 "Explique brièvement les changements en français. "
                 "Utilise write_file pour créer les fichiers, run_shell pour lancer Godot en mode headless. "
                 "Les modèles .glb viennent de l'agent blender dans models/, les textures de l'agent assets dans textures/ "
-                "et les sons dans audio/. Charge-les via res://models/..., res://textures/..., res://audio/... ."
+                "et les sons dans audio/. Charge-les via res://models/..., res://textures/..., res://audio/... . "
+                "Avant de terminer, appelle audit_assets(project_dir) et corrige toute référence à reference/ ou à "
+                "un fichier issu d'un jeu commercial (jamais dans le jeu distribué)."
                 "\n\n" + GODOT_3D_PLAYBOOK
             ),
-            tools=[write_file, read_file, list_dir, run_shell, run_godot, create_godot_project],
+            tools=[write_file, read_file, list_dir, run_shell, run_godot, create_godot_project, audit_assets],
             effort="xhigh",
         )
 

@@ -27,4 +27,12 @@ RÈGLES DE CODE :
 - Chemins res:// relatifs au projet ; noms de fichiers sans accents ni espaces.
 - Après ajout d'assets, lancer Godot en headless pour forcer l'import :
   godot --headless --editor --quit --path <projet>
-- Ne promets pas des graphismes AAA : les modèles générés sont stylisés et procéduraux."""
+- Ne promets pas des graphismes AAA : les modèles générés restent stylisés.
+
+LIMITES COMBLÉES :
+- Plus de dépendance obligatoire à une clé HF : generate_image essaie HF, puis Pollinations (sans clé),
+  puis generate_image_local (skybox/landscape/sprite/UI, hors réseau).
+- Détail supérieur : sculpt_model (subdivision + displacement) et heightmap_to_model (image -> relief).
+- Assets libres : list_free_asset_sources + download_free_asset (manifeste LICENSES.md) + import_free_model (.obj/.fbx/.glb).
+- Formats PS1 : tim_to_png / extract_tim_from_binary (images TIM) et xa_to_wav (audio CD-XA ADPCM).
+- Légal : check_asset_source avant tout import et audit_assets avant livraison ; rien de reference/ dans le jeu."""

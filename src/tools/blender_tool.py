@@ -293,3 +293,220 @@ def create_3d_model(
             return log[-8000:] + f"\n[EXIT {r.returncode}]"
     made = [f"{p} ({p.stat().st_size} octets)" for p in (out / f"{name}.glb", out / f"{name}.blend") if p.exists()]
     return "Modèle créé :\n" + "\n".join(made) + "\nImport Godot : res://" + f"{name}.glb"
+
+
+# --- Sculpt / photogrammétrie simplifiée / import de modèles libres -----------------
+
+_SCULPT_EXTRA = r'''
+for ob in [o for o in bpy.context.scene.objects if o.type == "MESH"]:
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    if int(A.get("subdiv", 1)) > 0:
+        mod = ob.modifiers.new("highdetail", "SUBSURF")
+        mod.levels = int(A["subdiv"])
+        mod.render_levels = int(A["subdiv"])
+        try:
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+        except Exception:
+            pass
+    tex = bpy.data.textures.new("sculpt_noise", type="CLOUDS")
+    tex.noise_scale = float(A.get("noise_scale", 0.6))
+    tex.noise_depth = int(A.get("noise_depth", 2))
+    disp = ob.modifiers.new("sculpt_disp", "DISPLACE")
+    disp.texture = tex
+    disp.strength = float(A.get("strength", 0.3))
+    try:
+        bpy.ops.object.modifier_apply(modifier=disp.name)
+    except Exception:
+        pass
+    for poly in ob.data.polygons:
+        poly.use_smooth = True
+
+'''
+
+_SCULPT_SCRIPT = _BLENDER_SCRIPT.replace(
+    "bpy.ops.wm.save_as_mainfile(filepath=out_blend)",
+    _SCULPT_EXTRA + "\nbpy.ops.wm.save_as_mainfile(filepath=out_blend)",
+)
+
+_HEIGHTMAP_SCRIPT = r'''
+import bpy, json, sys
+from mathutils import Vector
+with open(sys.argv[sys.argv.index("--") + 1], "r", encoding="utf-8") as f:
+    A = json.load(f)
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete(use_global=False)
+img = bpy.data.images.load(A["image"], check_existing=False)
+tex = bpy.data.textures.new("heightmap", type="IMAGE")
+tex.image = img
+tex.extension = "EXTEND"
+n = max(8, min(160, int(A.get("subdiv", 48))))
+bpy.ops.mesh.primitive_grid_add(x_subdivisions=n, y_subdivisions=n, size=float(A.get("size", 10)))
+o = bpy.context.object
+o.name = "heightmap_relief"
+d = o.modifiers.new("displace", "DISPLACE")
+d.texture = tex
+d.texture_coords = "UV"
+d.strength = float(A.get("height", 2.0))
+d.mid_level = 0.5
+bpy.context.view_layer.objects.active = o
+bpy.ops.object.modifier_apply(modifier=d.name)
+for p in o.data.polygons:
+    p.use_smooth = True
+m = bpy.data.materials.new("M_relief")
+m.diffuse_color = (0.55, 0.58, 0.52, 1)
+m.use_nodes = True
+o.data.materials.append(m)
+bpy.ops.wm.save_as_mainfile(filepath=A["blend"])
+bpy.ops.export_scene.gltf(filepath=A["glb"], export_format="GLB", export_apply=True)
+print("BLENDER_HEIGHTMAP_OK", A["glb"])
+'''
+
+_IMPORT_SCRIPT = r'''
+import bpy, json, sys
+from pathlib import Path
+from mathutils import Vector
+with open(sys.argv[sys.argv.index("--") + 1], "r", encoding="utf-8") as f:
+    A = json.load(f)
+src = A["model"]
+ext = Path(src).suffix.lower()
+if ext == ".obj":
+    try:
+        bpy.ops.wm.obj_import(filepath=src)
+    except Exception:
+        bpy.ops.import_scene.obj(filepath=src)
+elif ext == ".fbx":
+    bpy.ops.import_scene.fbx(filepath=src)
+elif ext in (".glb", ".gltf"):
+    bpy.ops.import_scene.gltf(filepath=src)
+else:
+    raise ValueError("Format non supporté: " + ext)
+meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+if not meshes:
+    raise RuntimeError("Aucun mesh importé")
+corners = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
+lo = Vector(tuple(min(v[i] for v in corners) for i in range(3)))
+hi = Vector(tuple(max(v[i] for v in corners) for i in range(3)))
+center = (lo + hi) / 2
+extent = max((hi - lo).x, (hi - lo).y, (hi - lo).z) or 1.0
+scale = 4.0 / extent
+for o in meshes:
+    o.location = (o.location - center) * scale
+    o.scale = o.scale * scale
+bpy.ops.wm.save_as_mainfile(filepath=A["blend"])
+bpy.ops.export_scene.gltf(filepath=A["glb"], export_format="GLB", export_apply=True)
+print("BLENDER_IMPORT_OK", A["glb"])
+'''
+
+
+def _run_blender_script_with_args(script: str, args: dict, timeout: int = 300) -> str:
+    exe = _find_blender()
+    if not exe.exists():
+        return f"Blender non trouvé ({exe}). Installez Blender ou définissez BLENDER_PATH."
+    with tempfile.TemporaryDirectory(prefix="ma_blender_") as td:
+        sp, ap = Path(td) / "build.py", Path(td) / "args.json"
+        sp.write_text(script, encoding="utf-8")
+        ap.write_text(json.dumps(args), encoding="utf-8")
+        try:
+            r = subprocess.run(
+                [str(exe), "--background", "--factory-startup", "--python", str(sp), "--", str(ap)],
+                capture_output=True, text=True, timeout=timeout, cwd=td,
+            )
+        except subprocess.TimeoutExpired:
+            return f"TIMEOUT ({timeout}s)"
+        except Exception as e:
+            return f"Erreur: {e}"
+        log = (r.stdout or "") + (("\n[STDERR]\n" + r.stderr) if r.stderr else "")
+        if r.returncode != 0:
+            return log[-8000:] + f"\n[EXIT {r.returncode}]"
+        return log
+
+
+def _result_files(out: Path, name: str) -> str:
+    made = [f"{p} ({p.stat().st_size} octets)" for p in (out / f"{name}.glb", out / f"{name}.blend") if p.exists()]
+    return "\n".join(made) + "\nImport Godot : res://" + f"{name}.glb"
+
+
+@tool
+def sculpt_model(
+    kind: str,
+    output_dir: str,
+    name: str = "sculpt",
+    subdiv: int = 1,
+    strength: float = 0.3,
+    noise_scale: float = 0.6,
+) -> str:
+    """Augmente le détail d'un modèle (subdivision + displacement procedurale) -> .glb haute densité.
+
+    Args:
+        kind: type de base (voir list_blender_kinds)
+        subdiv: niveau de subdivision (1 ou 2 recommandé, 3 = très lourd)
+        strength: amplitude du relief
+        noise_scale: échelle du bruit de sculpture
+    """
+    if kind not in BLENDER_KINDS:
+        return f"Type inconnu '{kind}'. Types: {', '.join(BLENDER_KINDS)}"
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    args = {
+        "kind": kind, "color": [0.55, 0.6, 0.68], "seed": 0, "size": [4, 4, 6],
+        "subdiv": max(0, min(3, int(subdiv))),
+        "strength": max(0.0, min(2.0, float(strength))),
+        "noise_scale": max(0.05, float(noise_scale)),
+        "noise_depth": 2,
+        "glb": str((out / f"{name}.glb").resolve()),
+        "blend": str((out / f"{name}.blend").resolve()),
+    }
+    log = _run_blender_script_with_args(_SCULPT_SCRIPT, args)
+    if "EXIT" in log or "Error" in log or "Traceback" in log:
+        return log[-6000:]
+    return "Sculpture haute densité créée :\n" + _result_files(out, name)
+
+
+@tool
+def heightmap_to_model(
+    image_path: str,
+    output_dir: str,
+    name: str = "relief",
+    subdiv: int = 48,
+    height: float = 2.0,
+    size: float = 10.0,
+) -> str:
+    """Convertit une image/heightmap/depth-map en mesh 3D (photogrammétrie simplifiée)."""
+    src = Path(image_path)
+    if not src.exists():
+        return f"Image introuvable: {src}"
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    args = {
+        "image": str(src.resolve()), "subdiv": subdiv, "height": height, "size": size,
+        "glb": str((out / f"{name}.glb").resolve()),
+        "blend": str((out / f"{name}.blend").resolve()),
+    }
+    log = _run_blender_script_with_args(_HEIGHTMAP_SCRIPT, args)
+    if "EXIT" in log or "Traceback" in log:
+        return log[-6000:]
+    return "Relief 3D créé depuis l'image :\n" + _result_files(out, name)
+
+
+@tool
+def import_free_model(model_path: str, output_dir: str, name: str = "imported") -> str:
+    """Importe un modèle libre (.obj/.fbx/.glb/.gltf), le centre/normalise et l'exporte en .glb Godot."""
+    src = Path(model_path)
+    if not src.exists():
+        return f"Modèle introuvable: {src}"
+    if src.suffix.lower() not in (".obj", ".fbx", ".glb", ".gltf"):
+        return "Format non supporté (.obj, .fbx, .glb, .gltf attendus)."
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    args = {
+        "model": str(src.resolve()),
+        "glb": str((out / f"{name}.glb").resolve()),
+        "blend": str((out / f"{name}.blend").resolve()),
+    }
+    log = _run_blender_script_with_args(_IMPORT_SCRIPT, args)
+    if "EXIT" in log or "Traceback" in log:
+        return log[-6000:]
+    return "Modèle libre importé et normalisé :\n" + _result_files(out, name)
+

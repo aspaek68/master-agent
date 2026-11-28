@@ -78,11 +78,12 @@ Utilisation : `heretic --model <model> --save-directory <output>`
 
 | Besoin | Outil intégré | Gratuit ? | Limite |
 |---|---|---|---|
-| Modèles 3D | **Blender 5.3** (`src/tools/blender_tool.py`, `.glb`) | Oui | Formes stylisées, pas de sculpt AAA |
-| Textures PBR | **numpy + PIL** (`src/tools/texture_tool.py`) | Oui | Procédural, pas de photogrammétrie |
-| Images photorealistes | **Hugging Face Inference** (SD 2.1, token requis) | Oui (quotas) | Clé + quota gratuit |
+| Modèles 3D | **Blender 5.3** (`create_3d_model`, `sculpt_model`, `heightmap_to_model`, `import_free_model`) | Oui | Toujours stylisé, pas d'artiste humain |
+| Textures PBR | **numpy + PIL** (`src/tools/texture_tool.py`) | Oui | Procédural, pas de scan photo |
+| Images photorealistes | **HF → Pollinations (sans clé) → local** (`src/tools/image_tool.py`) | Oui | Pollinations = service externe |
 | Audio / musique | **numpy + wave** (`src/tools/audio_tool.py`) | Oui | Synthèse simple |
-| Extraction PS1 | **PSXPackager 1.7.0 + pycdlib** (`src/tools/ps1_tool.py`) | Oui | Référence only, licence à respecter |
+| Assets CC0 | `download_free_asset` + `LICENSES.md` (`free_assets_tool.py`) | Oui | Licence à vérifier soi-même |
+| Extraction PS1 | **PSXPackager + pycdlib + TIM/XA** (`src/tools/ps1_tool.py`) | Oui | Référence only, audit légal automatique |
 | Moteur de jeu | **Godot 4.7.2** (`tools/godot.exe`) | Oui | — |
 
 Voir `docs/GAME_ASSETS.md` pour le pipeline complet.
