@@ -1,0 +1,30 @@
+"""Aide mémoire de rendu 3D moderne injecté dans les prompts des agents jeux."""
+
+GODOT_3D_PLAYBOOK = """PIPELINE DE CRÉATION D'UN JEU 3D MODERNE (Godot 4) :
+1. Modèles : create_3d_model(kind, output_dir=.<jeu>/models) -> .glb (glTF 2.0 importé nativement par Godot).
+2. Textures : generate_texture(material, output_dir=.<jeu>/textures) -> *_albedo.png, *_normal.png, *_roughness.png, *_metallic.png.
+3. Audio : generate_sound(kind, output_dir=.<jeu>/audio) -> .wav importés comme AudioStream.
+4. Référence PS1 (analyse seulement) : inspect_pbp / extract_pbp / bin_to_iso / list_ps1_files / extract_ps1_file.
+   Ne redistribue jamais d'assets extraits d'un jeu commercial : sert uniquement d'inspiration.
+5. Vérification : run_godot(project_dir) après chaque lot de fichiers.
+
+RENDU MODERNE :
+- Matériau PBR : StandardMaterial3D avec albedo_texture, normal_texture, roughness_texture, metallic_texture ;
+  metallic=0.9 et roughness=0.25 pour le métal, roughness=0.8 pour le béton/roche.
+- Éclairage : DirectionalLight3D (shadow_enabled=true) + WorldEnvironment : sky procedurale, ambient_light,
+  tonemap ACES, glow_enabled, ssao_enabled, fog_enabled. Ajouter 2-3 OmniLight3D colorés pour le drame.
+- Caméra : Camera3D fov=70, near=0.1, far=2000 ; spring arm (CollisionShape3D) pour un suivi fluide.
+- Post-traitement et ambiance : glow, bloom, vignette, nuages volumétriques (GPUParticles3D), brouillard.
+- Terrain : FastNoiseLite -> heightmap -> ArrayMesh ; 3 niveaux de détail (LOD) ; couleurs par pente/altitude.
+- Physique de vol arcade : RigidBody3D, force de portance ~ v², traînée ~ v², couple de tangage ;
+  ou CharacterBody3D + move_and_slide pour un contrôle plus simple.
+- IA : machine à états PATROL/CHASE/ATTACK/EVADE, NavigationAgent3D ou steering simple.
+- HUD : CanvasLayer + Control, Label, TextureProgressBar, croix de visée en TextureRect.
+- Audio : AudioStreamPlayer3D pour les effets spatialisés, AudioStreamPlayer pour la musique, bus Master.
+
+RÈGLES DE CODE :
+- GDScript 4 (typage : var vitesse: float = 10.0), jamais GDScript 3.
+- Chemins res:// relatifs au projet ; noms de fichiers sans accents ni espaces.
+- Après ajout d'assets, lancer Godot en headless pour forcer l'import :
+  godot --headless --editor --quit --path <projet>
+- Ne promets pas des graphismes AAA : les modèles générés sont stylisés et procéduraux."""
