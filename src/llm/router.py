@@ -15,10 +15,10 @@ from config.settings import settings
 from src.llm.health import cached_health, cached_models, is_open, record_success
 
 
-def make_ollama(model: str, temperature: float = 0.7, num_ctx: int = 8192):
+def make_ollama(model: str, temperature: float = 0.7, num_ctx: int = 8192, timeout: float | None = None):
     from langchain_ollama import ChatOllama
 
-    timeout = float(getattr(settings, "llm_request_timeout", 90) or 90)
+    timeout = float(timeout if timeout is not None else getattr(settings, "llm_request_timeout", 90) or 90)
     # Ollama utilise des clients httpx séparés pour les appels sync et async.
     kwargs = {"timeout": timeout}
     return ChatOllama(
@@ -214,12 +214,18 @@ def _trim_messages(messages, max_tokens: int):
 
 
 def _local_fallback(llm):
-    """LLM Ollama local de secours, sans passer par le circuit-breaker cloud."""
+    """LLM Ollama local de secours, sans passer par le circuit-breaker cloud.
+
+    On prend volontairement un petit modèle avec un timeout court : un 27B chargé
+    à froid sur CPU met plus d'une minute à répondre, ce qui transformait un
+    simple quota épuisé en helper bloqué pendant deux minutes.
+    """
     try:
         return make_ollama(
-            getattr(llm, "_master_agent_model", settings.model_brain),
+            getattr(settings, "llm_fallback_model", "llama3.2:3b"),
             temperature=float(getattr(llm, "_master_agent_temp", 0.7)),
-            num_ctx=int(getattr(llm, "_master_agent_ctx", 8192)),
+            num_ctx=min(int(getattr(llm, "_master_agent_ctx", 8192)), 4096),
+            timeout=float(getattr(settings, "llm_fallback_timeout", 20) or 20),
         )
     except Exception:
         return None
@@ -283,6 +289,13 @@ def invoke_with_retry(llm, messages, max_retries: int = 10, **kwargs):
                     except Exception:
                         pass
                 out = _try_local(llm, messages, kwargs, "oversized_itpm")
+                if out is not None:
+                    return out
+                raise
+            # Quota journalier épuisé : aucun backoff ne le libérera. On tente le
+            # secours local une fois, puis on laisse l'appelant synthétiser.
+            if "per day" in text.lower() or "daily" in text.lower():
+                out = _try_local(llm, messages, kwargs, "daily_quota")
                 if out is not None:
                     return out
                 raise

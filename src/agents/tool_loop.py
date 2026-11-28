@@ -89,10 +89,30 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
         return {"results": [f"[{agent.name}] {msg}"], "messages": [AIMessage(content=msg)]}
     if "build_snes_25d_game" in task and agent.name == "godot":
         from src.tools.godot_tool import build_snes_25d_game
+
+        def _param(name: str, default: str) -> str:
+            m = re.search(rf"{name}\s*=\s*['\"]([^'\"]+)['\"]", str(task))
+            return m.group(1) if m else default
+
+        if "shadowrun" in str(task).lower():
+            paths = (
+                r"E:\RetroBat\roms\snes\Shadowrun.zip",
+                r"C:\Users\guillaume\Desktop\Shadowrun_HD",
+                r"C:\Users\guillaume\Desktop\Shadowrun_HD\Shadowrun_HD.exe",
+                "SHADOWRUN — SHADOWLAND HD 2.5D",
+            )
+        else:
+            paths = (
+                r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
+                r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
+                r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",
+                "DRAGON BALL Z — HYPER DIMENSION 2.5D",
+            )
         msg = call_tool(build_snes_25d_game, {
-            "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
-            "project_dir": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
-            "exe_path": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",
+            "rom_path": _param("rom_path", paths[0]),
+            "project_dir": _param("project_dir", paths[1]),
+            "exe_path": _param("exe_path", paths[2]),
+            "title": _param("title", paths[3]),
             "scale": 4,
         })
         emit("agent_done", agent=agent.name, deterministic=True)

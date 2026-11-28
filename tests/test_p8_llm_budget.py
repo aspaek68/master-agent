@@ -86,6 +86,27 @@ def test_oversized_calls_local_fallback_without_ten_retries(monkeypatch):
     assert local.calls == 1
 
 
+def test_daily_quota_does_not_burn_two_minutes_of_retries(monkeypatch):
+    """Un quota 'tokens per day' n'est pas libéré par un backoff."""
+    error = RuntimeError("Rate limit reached ... tokens per day, service tier on_demand")
+    groq = FakeLLM(error=error)
+    local = FakeLLM(reply="secours")
+    monkeypatch.setattr(router, "_local_fallback", lambda llm: local)
+    out = router.invoke_with_retry(groq, [HumanMessage(content="question")])
+    assert out.content == "secours"
+    assert groq.calls == 1
+    assert local.calls == 1
+
+
+def test_local_fallback_uses_a_small_fast_model(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(router, "make_ollama", lambda model, **kw: seen.update(model=model, **kw) or object())
+    assert router._local_fallback(FakeLLM()) is not None
+    assert seen["model"] == settings.llm_fallback_model
+    assert seen["timeout"] == settings.llm_fallback_timeout
+    assert seen["num_ctx"] <= 4096
+
+
 def test_writer_context_is_capped(monkeypatch):
     monkeypatch.setattr(settings, "writer_context_chars", 2000)
     seen = {}

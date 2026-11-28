@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     # indéfiniment (P8). Le retry ne doit pas non plus consommer tout le budget.
     llm_request_timeout: float = 90.0
     llm_max_retry_wait: float = 20.0
+    # Repli d'urgence : petit modèle local et timeout court. Un 27B sur CPU peut
+    # mettre plus d'une minute à charger ; le secours doit rendre la main vite.
+    llm_fallback_model: str = "llama3.2:3b"
+    llm_fallback_timeout: float = 20.0
 
     model_brain: str = "deepseek-r1:14b"
     model_coder: str = "qwen2.5-coder:14b"
