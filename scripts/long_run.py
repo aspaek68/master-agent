@@ -29,6 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume", action="store_true", help="reprend l'état sauvegardé")
     parser.add_argument("--fresh", action="store_true", help="force un nouveau projet")
     parser.add_argument("--list", action="store_true", help="liste les projets sauvegardés")
+    parser.add_argument("--zip", default="", help="ZIP à coller (chemin ou base64), sans contrôle licence à l'ingestion")
     args = parser.parse_args(argv)
 
     if args.list:
@@ -55,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         max_passes=args.max_passes,
         cooldown_seconds=args.cooldown,
         resume=resume,
+        zip_path=args.zip,
     )
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0

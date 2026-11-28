@@ -6,7 +6,7 @@ Plateforme multi-agents open source visant à se rapprocher des capacités de Cl
 (reasoning profond, orchestration de sous-agents, mémoire longue, vision, coding continu)
 avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender.
 
-⚠️ Écart actuel (28/11/2026) après le **P3/P4/P5/P6** : plan typé, budget, validation visuelle + verifiers, checkpoints SQLite avec reprise réelle, graphe de preuves, **tableau noir SQL partagé avec self-claim et arbre de sous-tâches dynamique**, timeline JSONL, routeur LLM local-first avec circuit-breaker, registre d'outils + HITL, sandbox Docker obligatoire, **conteneur dédié par helper, classifier des appels d'outils et monitor hors-ligne**, **sessions long-horizon avec rappels de temps, reprise automatique et réorientation des helpers inactifs**, et **mémoire hiérarchique avec compaction déterministe du journal**. Reste un écart avec Fable 5.2 (1000+ agents, classifier LLM, contexte 1M réel, noyau verrouillé). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
+⚠️ Écart actuel (28/11/2026) après le **P3/P4/P5/P6/P7** : plan typé, budget, validation visuelle + verifiers, checkpoints SQLite avec reprise réelle, graphe de preuves, **tableau noir SQL partagé avec self-claim et arbre de sous-tâches dynamique**, timeline JSONL, routeur LLM local-first avec circuit-breaker, registre d'outils + HITL, sandbox Docker obligatoire, **conteneur dédié par helper, classifier des appels d'outils et monitor hors-ligne**, **sessions long-horizon avec rappels de temps, reprise automatique et réorientation des helpers inactifs**, **mémoire hiérarchique avec compaction déterministe du journal** et **entrée ZIP collée sans contrôle licence à l'ingestion (distribution toujours stricte)**. Reste un écart avec Fable 5.2 (1000+ agents, classifier LLM, contexte 1M réel, noyau verrouillé). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
 
 ## Stack
 - LLM local : Ollama (DeepSeek-R1, Qwen 3.8, Gemma 4 vision)
@@ -59,6 +59,17 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - **Contexte borné et pertinent** : `context(thread_id, query)` reconstruit un contexte à partir des archives, des faits pertinents (score lexical local, aucun embedding cloud) et des événements chauds, plafonné à `MEMORY_CONTEXT_CHARS`. Il est injecté automatiquement dans `load_memory`.
 - **Contrôle** : `HIERARCHICAL_MEMORY=false` désactive l'injection ; `MEMORY_COMPACT_ON_LOAD=false` laisse la compaction manuelle. Onglet « Mémoire » de l'UI : stats, snapshots, bouton « Compacter maintenant ».
 - Ce n'est **pas** un contexte 1M : la mémoire est compactée et bornée, elle n'augmente pas la fenêtre du modèle.
+
+## ZIP collé (P7) — tester sans contrôle licence
+- Dans l'UI : joindre un `.zip` ou **coller son chemin / son base64** dans la barre latérale. Le graphe l'extrait dans `%TEMP%/dbz_zip_ingest` avant de planifier, et décrit le contenu aux agents (`ZIP COLLÉ`).
+- Les agents peuvent aussi appeler `ingest_zip_tool` si tu colles le ZIP directement dans la demande.
+- **Aucune vérification de licence à l'ingestion** : une ROM ou un asset commercial peut être testé localement. Un `ZIP_NOTICE.md` est écrit et le manifest indique `license_checked: false`. **Ne pas distribuer** : `audit_assets(strict=True)` bloque toujours la livraison.
+- Les seuls refus sont techniques : chemins `..`/absolus, liens symboliques, archives chiffrées, trop d'entrées, fichiers trop gros, ratio de compression suspect. Réglages `ZIP_*` dans `.env.example`.
+- `ZIP_INGEST_ENABLED=false` désactive complètement l'entrée.
+
+```bash
+python scripts/long_run.py "reproduire le prototype" --zip "C:\\Users\\guillaume\\Desktop\\archive.zip"
+```
 
 Reprendre un run ou un projet :
 

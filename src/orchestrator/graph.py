@@ -47,11 +47,14 @@ from src.safety.context import execution_context
 from src.safety.sandbox import destroy_agent_sandboxes
 from src.safety.tool_registry import set_approver
 from src.tools.visual_validation_tool import validate_game_render
+from src.tools.zip_ingest import ingest_zip, resolve_zip_input
 
 
 class MasterState(TypedDict, total=False):
     query: str
     image_path: str
+    zip_path: str            # P7 : ZIP collé/importé, ingéré sans contrôle licence
+    zip_manifest: dict
     memory: str
     plan: list[dict]
     plan_source: str
@@ -118,10 +121,12 @@ def _initial_state(
     image_path: str = "",
     thread_id: str = "default",
     resume: bool = False,
+    zip_path: str = "",
 ) -> MasterState:
     return {
         "query": query,
         "image_path": image_path,
+        "zip_path": zip_path,
         "thread_id": thread_id,
         "resume": resume,
         "memory": memory_ctx,
@@ -173,6 +178,31 @@ def _add_usage(state: MasterState, update: dict) -> dict:
     return {"tokens_used": int(state.get("tokens_used", 0)) + _estimate_tokens(update)}
 
 
+def ingest_zip_input(state: MasterState) -> MasterState:
+    """P7 : ingère le ZIP collé par l'utilisateur avant toute planification.
+
+    Idempotent : le manifest est persisté dans le checkpoint, donc une reprise
+    n'extrait pas deux fois la même archive. Aucune vérification de licence :
+    l'ingestion est autorisée pour tester, seule la distribution reste stricte.
+    Ne jamais faire échouer le graphe pour un ZIP invalide.
+    """
+    if not getattr(settings, "zip_ingest_enabled", True):
+        return {}
+    if state.get("zip_manifest"):
+        return {}
+    raw = str(state.get("zip_path", "") or "").strip()
+    if not raw:
+        return {}
+    try:
+        manifest = ingest_zip(resolve_zip_input(raw))
+    except Exception as exc:
+        manifest = {"ok": False, "error": str(exc)[:500], "license_checked": False}
+    emit("zip_input", thread_id=state.get("thread_id", "default"),
+         ok=bool(manifest.get("ok")), files=int(manifest.get("entries") or 0),
+         license_checked=False)
+    return {"zip_manifest": manifest}
+
+
 def load_memory(state: MasterState) -> MasterState:
     txt = str(state.get("memory", "")).strip()
     facts = memory.search_facts()
@@ -212,6 +242,26 @@ def load_memory(state: MasterState) -> MasterState:
             )
             if tiered:
                 txt = (txt + "\n" + tiered).strip()
+    except Exception:
+        pass
+    # P7 : le ZIP ingéré est décrit aux agents (chemin, fichiers, avertissements).
+    # Aucune décision licence ici : le manifest dit seulement "non distribuable".
+    try:
+        manifest = state.get("zip_manifest") or {}
+        if manifest:
+            if manifest.get("ok"):
+                lines = [
+                    f"- dossier: {manifest.get('dest', '')}",
+                    f"- fichiers ({manifest.get('entries', 0)}): "
+                    + ", ".join(str(f) for f in (manifest.get("files") or [])[:20]),
+                ]
+                lines += [f"- ⚠️ {w}" for w in (manifest.get("warnings") or [])]
+                if manifest.get("notice"):
+                    lines.append(f"- avis local: {manifest['notice']}")
+                block = "ZIP COLLÉ (P7, licence non vérifiée à l'ingestion) :\n" + "\n".join(lines)
+            else:
+                block = "ZIP COLLÉ (P7) : ingestion échouée — " + str(manifest.get("error", ""))[:300]
+            txt = (txt + "\n" + block).strip()
     except Exception:
         pass
     emit("memory_loaded", thread_id=state.get("thread_id", "default"), size=len(txt))
@@ -791,6 +841,7 @@ def _traced(name: str, fn):
 def build_graph(interrupt_before: list[str] | None = None, checkpointer=None):
     g = StateGraph(MasterState)
     nodes = {
+        "ingest_zip": ingest_zip_input,
         "load_memory": load_memory,
         "plan": plan,
         "budget_guard": budget_guard,
@@ -804,7 +855,8 @@ def build_graph(interrupt_before: list[str] | None = None, checkpointer=None):
     for name, fn in nodes.items():
         g.add_node(name, _traced(name, fn))
 
-    g.set_entry_point("load_memory")
+    g.set_entry_point("ingest_zip")
+    g.add_edge("ingest_zip", "load_memory")
     g.add_conditional_edges(
         "load_memory", route_after_load, {"plan": "plan", "budget_guard": "budget_guard"}
     )
@@ -883,11 +935,15 @@ def graph_checkpoint_info(thread_id: str) -> dict:
         return {"pending": False, "node": "inconnu", "checkpoint_id": ""}
 
 
-def _resume_overrides(max_wall_time, max_tokens, max_revisions) -> dict:
+def _resume_overrides(max_wall_time, max_tokens, max_revisions, zip_path: str = "") -> dict:
     """Reprend un run sans consommer le budget de la session précédente."""
     # Chaque passe d'une session long-horizon a son propre cycle de rappels.
     out = {"resume": True, "started_at": time.time(), "budget_exceeded": False,
            "reminders_sent": [], "last_reminder_at": 0.0}
+    # Un ZIP collé lors de la reprise est ingéré au prochain passage du nœud P7.
+    if zip_path:
+        out["zip_path"] = zip_path
+        out["zip_manifest"] = {}
     if max_wall_time is not None:
         out["max_wall_time"] = float(max_wall_time)
     if max_tokens is not None:
@@ -906,6 +962,7 @@ def run_master(
     max_revisions: int | None = None,
     image_path: str = "",
     resume: bool = False,
+    zip_path: str = "",
 ) -> dict:
     if enable_tracing:
         try:
@@ -920,7 +977,8 @@ def run_master(
     config = _run_config(thread_id)
     if resume and _pending_checkpoint(app, config):
         try:
-            app.update_state(config, _resume_overrides(max_wall_time, max_tokens, max_revisions))
+            app.update_state(config, _resume_overrides(max_wall_time, max_tokens, max_revisions,
+                                                               zip_path=zip_path))
         except Exception:
             pass
         emit("checkpoint_resumed", thread_id=thread_id)
@@ -928,7 +986,7 @@ def run_master(
     else:
         state = app.invoke(
             _initial_state(query, ctx, max_wall_time, max_tokens, max_revisions, image_path,
-                           thread_id=thread_id, resume=resume),
+                           thread_id=thread_id, resume=resume, zip_path=zip_path),
             config=config,
         )
     emit("run_end", thread_id=thread_id, final=str(state.get("final_answer", ""))[:200])
@@ -947,6 +1005,7 @@ def run_master_hitl(
     image_path: str = "",
     resume: bool = False,
     tool_approver=None,
+    zip_path: str = "",
 ):
     """HITL sur checkpointer SQLite : approbation des outils risqués + du nœud `review`."""
     emit("run_start", thread_id=thread_id, resume=bool(resume), hitl=True, query=str(query)[:200])
@@ -962,20 +1021,21 @@ def run_master_hitl(
         return _run_master_hitl_body(
             query=query, approve_fn=approve_fn, thread_id=thread_id,
             max_wall_time=max_wall_time, max_tokens=max_tokens, max_revisions=max_revisions,
-            image_path=image_path, resume=resume,
+            image_path=image_path, resume=resume, zip_path=zip_path,
         )
     finally:
         set_approver(None)
 
 
 def _run_master_hitl_body(query, approve_fn, thread_id, max_wall_time, max_tokens,
-                          max_revisions, image_path, resume):
+                          max_revisions, image_path, resume, zip_path=""):
     app = build_graph(interrupt_before=['review'], checkpointer=get_checkpointer())
     config = _run_config(thread_id)
     ctx, mem = _conversation_context(thread_id)
     if resume and _pending_checkpoint(app, config):
         try:
-            app.update_state(config, _resume_overrides(max_wall_time, max_tokens, max_revisions))
+            app.update_state(config, _resume_overrides(max_wall_time, max_tokens, max_revisions,
+                                                               zip_path=zip_path))
         except Exception:
             pass
         emit("checkpoint_resumed", thread_id=thread_id, hitl=True)
@@ -983,7 +1043,7 @@ def _run_master_hitl_body(query, approve_fn, thread_id, max_wall_time, max_token
     else:
         state = app.invoke(
             _initial_state(query, ctx, max_wall_time, max_tokens, max_revisions, image_path,
-                           thread_id=thread_id, resume=resume),
+                           thread_id=thread_id, resume=resume, zip_path=zip_path),
             config=config,
         )
     if approve_fn is None:
@@ -1006,6 +1066,7 @@ def run_master_stream(
     max_revisions: int | None = None,
     image_path: str = "",
     resume: bool = False,
+    zip_path: str = "",
 ):
     """Version streaming : yield (node, update) à chaque étape."""
     emit("run_start", thread_id=thread_id, resume=bool(resume), stream=True, query=str(query)[:200])
@@ -1014,14 +1075,15 @@ def run_master_stream(
     config = _run_config(thread_id)
     if resume and _pending_checkpoint(app, config):
         try:
-            app.update_state(config, _resume_overrides(max_wall_time, max_tokens, max_revisions))
+            app.update_state(config, _resume_overrides(max_wall_time, max_tokens, max_revisions,
+                                                               zip_path=zip_path))
         except Exception:
             pass
         emit("checkpoint_resumed", thread_id=thread_id, stream=True)
         source = None
     else:
         source = _initial_state(query, ctx, max_wall_time, max_tokens, max_revisions, image_path,
-                                thread_id=thread_id, resume=resume)
+                                thread_id=thread_id, resume=resume, zip_path=zip_path)
     final_state = dict(source or {})
     for event in app.stream(source, stream_mode="updates", config=config):
         for node, update in event.items():

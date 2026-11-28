@@ -31,7 +31,13 @@ with st.sidebar:
     stream_mode = st.checkbox("Streaming", value=True)
     resume = st.checkbox("Reprendre le checkpoint", value=False,
                          help="Reprend au dernier nœud du même Thread ID avec les preuves déjà produites.")
-    uploaded = st.file_uploader("Image (optionnel)", type=["png", "jpg", "jpeg", "webp"])
+    uploaded = st.file_uploader("Image ou ZIP (optionnel)", type=["png", "jpg", "jpeg", "webp", "zip"])
+    st.caption("ZIP collé (P7)")
+    zip_paste = st.text_input(
+        "Chemin .zip ou base64", value="",
+        help="Accepté pour tester sans vérification de licence à l'ingestion. "
+             "Ne pas distribuer tel quel : audit_assets(strict=True) avant livraison.",
+    )
     st.caption("Budget du run")
     wall_minutes = st.number_input("Temps max (minutes)", min_value=1, max_value=240, value=30)
     token_budget = st.number_input("Tokens max (estimation)", min_value=1000, max_value=1_000_000,
@@ -93,10 +99,27 @@ tab_run, tab_timeline, tab_evidence, tab_long, tab_memory = st.tabs([
 ])
 
 image_path = None
+zip_path = ""
+inputs_dir = Path(tempfile.gettempdir()) / "dbz_agent_inputs"
+inputs_dir.mkdir(parents=True, exist_ok=True)
+
+if zip_paste.strip():
+    try:
+        from src.tools.zip_ingest import resolve_zip_input
+
+        zip_path = resolve_zip_input(zip_paste.strip())
+        st.sidebar.caption(f"ZIP prêt : {Path(zip_path).name}")
+    except Exception as exc:
+        st.sidebar.warning(f"ZIP ignoré : {exc}")
+
 if uploaded is not None:
-    tmp = Path(tempfile.gettempdir()) / uploaded.name
+    tmp = inputs_dir / uploaded.name
     tmp.write_bytes(uploaded.read())
-    image_path = str(tmp)
+    if tmp.suffix.lower() == ".zip":
+        zip_path = str(tmp)
+        st.sidebar.caption(f"ZIP prêt : {tmp.name}")
+    else:
+        image_path = str(tmp)
 
 with tab_run:
     run_btn = st.button("🚀 Lancer", type="primary")
@@ -110,7 +133,8 @@ with tab_run:
             results_acc = []
             last_state = {}
             for node, update in run_master_stream(
-                full_query, thread_id=thread_id, image_path=image_path or "", **budget_kwargs
+                full_query, thread_id=thread_id, image_path=image_path or "",
+                zip_path=zip_path, **budget_kwargs
             ):
                 if node == "done":
                     last_state = update if isinstance(update, dict) else {}
@@ -126,7 +150,8 @@ with tab_run:
             with st.spinner("Les agents travaillent..."):
                 try:
                     state = run_master(
-                        full_query, thread_id=thread_id, image_path=image_path or "", **budget_kwargs
+                        full_query, thread_id=thread_id, image_path=image_path or "",
+                        zip_path=zip_path, **budget_kwargs
                     )
                     st.session_state.last_state = state
                     st.success("Terminé")

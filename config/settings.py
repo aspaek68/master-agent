@@ -76,6 +76,15 @@ class Settings(BaseSettings):
     memory_journal_cap: int = 20_000     # lignes de journal lues au plus
     memory_compact_on_load: bool = True  # compacter avant d'injecter le contexte
 
+    # Entrée ZIP P7 : collage/import libre pour tester, sans contrôle licence à l'ingestion.
+    # La politique stricte ne s'applique qu'à la distribution (asset_policy_strict).
+    zip_ingest_enabled: bool = True
+    zip_ingest_dir: str = ""            # vide = %TEMP%/dbz_zip_ingest
+    zip_max_entries: int = 500
+    zip_max_file_bytes: int = 64 * 1024 * 1024
+    zip_max_total_bytes: int = 512 * 1024 * 1024
+    zip_max_ratio: int = 500           # garde-fou anti zip-bomb (non licence)
+
     # Routeur LLM P2 (local-first, cache de santé, circuit-breaker)
     llm_local_first: bool = True          # False = ancien ordre cloud-first
     llm_provider_order: list[str] = ["ollama", "jan", "lmstudio", "groq", "deepseek", "openrouter", "requesty", "huggingface"]

@@ -12,6 +12,7 @@ from src.llm.router import get_llm, invoke_with_retry
 from src.safety.tool_registry import wrap_tools
 from src.tools.isolated_shell_tool import run_isolated_shell
 from src.tools.shared_db_tool import board_note, board_subtask, sql_shared
+from src.tools.zip_ingest import ingest_zip_tool
 
 
 class BaseAgent(ABC):
@@ -19,6 +20,14 @@ class BaseAgent(ABC):
         self.name = name
         self.role = role
         extra: list = []
+        if getattr(settings, "zip_ingest_enabled", True):
+            extra.append(ingest_zip_tool)
+            system_prompt += (
+                "\n\nZIP COLLÉ (P7) : si l'utilisateur fournit un .zip (chemin ou base64), "
+                "appelle ingest_zip_tool pour l'extraire localement. Aucune vérification "
+                "licence à l'ingestion : les assets extraits restent NON DISTRIBUABLES "
+                "(avis ZIP_NOTICE.md, audit_assets(strict=True) avant livraison)."
+            )
         if name != "planner" and getattr(settings, "board_enabled", True):
             extra += [sql_shared, board_note, board_subtask]
             system_prompt += (

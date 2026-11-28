@@ -22,6 +22,7 @@ def run_project(
     resume: bool = False,
     max_wall_time: float | None = None,
     max_tokens: int | None = None,
+    zip_path: str = "",
 ) -> ProjectState:
     state = load_state(working_dir, objective) if resume else None
     if state is None:
@@ -58,12 +59,12 @@ def run_project(
             if pending:
                 result = run_master(
                     objective, resume=True, thread_id=thread_id,
-                    max_wall_time=max_wall_time, max_tokens=max_tokens,
+                    max_wall_time=max_wall_time, max_tokens=max_tokens, zip_path=zip_path,
                 )
             else:
                 result = run_master(
                     f"[PROJET cycle {state.cycle}] {objective}", thread_id=thread_id,
-                    max_wall_time=max_wall_time, max_tokens=max_tokens,
+                    max_wall_time=max_wall_time, max_tokens=max_tokens, zip_path=zip_path,
                 )
             summary = result.get("final_answer", "")
             cycle.tasks = [str(t.get("task", ""))[:300] for t in result.get("plan", []) or []]

@@ -67,6 +67,7 @@ def supervise_project(
     max_passes: int = 200,
     cooldown_seconds: float = 5.0,
     resume: bool = True,
+    zip_path: str = "",
     runner=None,
     now=None,
     sleep=None,
@@ -98,13 +99,17 @@ def supervise_project(
         current = load_state(working_dir, objective) if resume else None
         # Une passe = un cycle du runner, même après plusieurs reprises.
         cycle_cap = max(1, int(getattr(current, "cycle", 0)) + 1)
-        state = execute(
-            objective,
-            working_dir=working_dir,
-            max_cycles=cycle_cap,
-            resume=resume,
-            max_wall_time=minutes * 60.0,
-        )
+        kwargs = {
+            "objective": objective,
+            "working_dir": working_dir,
+            "max_cycles": cycle_cap,
+            "resume": resume,
+            "max_wall_time": minutes * 60.0,
+        }
+        # Injecté seulement si fourni : les runners de test restent inchangés.
+        if zip_path:
+            kwargs["zip_path"] = zip_path
+        state = execute(**kwargs)
         passes += 1
         reason = str(getattr(state, "stop_reason", "") or "")
         thread_id = str(getattr(state, "thread_id", "") or "")

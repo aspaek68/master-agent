@@ -56,14 +56,14 @@ Le P0 complet est en place dans le code :
 
 Tests P1 (`tests/test_p1_architecture.py`) : 8 contrats sans LLM ni réseau. Suite totale : **40 tests passés**.
 
-## Écart restant avec Fable (après P6)
+## Écart restant avec Fable (après P7)
 
-| Axe | Fable 5.2 | Master Agent après P6 |
+| Axe | Fable 5.2 | Master Agent après P7 |
 |---|---|---|
 | Orchestration | Lead auto-organise 1000+ sous-agents, rôles dynamiques | Tableau noir SQL, self-claim atomique, arbre de sous-tâches, 6 helpers locaux en parallèle |
 | Long-horizon | Sessions de plusieurs heures/jours, checkpoints persistants | Checkpoints SQLite + reprise par `thread_id` ; superviseur par passes (P5), rappels de temps au lead, helpers inactifs réorientés ; plafond 24 h par défaut |
 | Mémoire partagée | Graphe de preuves, contexte 1M, preserved thinking | SQLite + VectorStore + RAG + `claims` + `announce/notes/subtasks/landed`; hiérarchie working/settled/archived avec compaction déterministe (P6), contexte borné (pas de 1M réel) |
-| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + verifiers audio/code/scène + 86 tests unitaires (dont 15 contrats P6) |
+| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + verifiers audio/code/scène + 101 tests unitaires (dont 15 contrats P7) |
 | Observabilité | Traçage de chaque décision | Journal JSONL de chaque nœud/outil + timeline Streamlit + audit hors-ligne |
 | Sécurité | Classifiers LLM, audits sandbox-escape, noyau verrouillé | Classifier local déterministe, monitor hors-ligne, Docker par helper sans réseau, HITL, `strict=True` ; classifier LLM et noyau verrouillé à faire |
 
@@ -131,6 +131,15 @@ Tests P5 (`tests/test_p5_long_horizon.py`) : seuils dédupliqués, désactivatio
 
 Tests P6 (`tests/test_p6_hierarchical_memory.py`) : fenêtre active, idempotence, lots, désactivation, faits marquants, persistance entre instances, journalisation, budget de caractères, pertinence lexicale, stats, intégration à `load_memory` et tolérance aux pannes. Suite totale : **86 tests passés**.
 
+## P7 — IMPLÉMENTÉ (ZIP collé, sans contrôle licence à l'ingestion)
+
+1. **Entrée libre** (`src/tools/zip_ingest.py`) : l'UI accepte un `.zip` par upload **ou collé** dans un champ (chemin local ou base64), et les agents disposent de l'outil `ingest_zip_tool`. Le CLI `long_run.py --zip ...` fait la même chose. Le graphe possède un nœud `ingest_zip` avant `load_memory` : le manifest est journalisé (`zip_input`) et décrit aux agents, de façon idempotente via le checkpoint.
+2. **Aucune vérification de licence à l'ingestion** : c'était le bloquant pour tester rapidement. Un ZIP contenant des ROM/assets commerciaux est accepté, avec `license_checked: false`, un avertissement et un `ZIP_NOTICE.md` **non distribuable**. La stricteté reste exactement là où elle doit être : `audit_assets(strict=True)` bloque toujours la livraison.
+3. **Garde-fous techniques uniquement** : refus des chemins absolus et de `..` (zip-slip), liens symboliques et archives chiffrées ignorés, plafonds entrées/fichier/total, ratio de compression suspect rejeté (zip-bomb). Ces limits sont configurables (`ZIP_MAX_*`), sans lien avec la licence.
+4. **Contrôles** : `ZIP_INGEST_ENABLED=false` désactive l'entrée ; `ZIP_INGEST_DIR` choisit le dossier d'extraction (sinon `%TEMP%/dbz_zip_ingest`). Passage de `zip_path` dans `run_master`, `run_master_hitl`, `run_master_stream`, `run_project` et `supervise_project`.
+
+Tests P7 (`tests/test_p7_zip_ingest.py`) : ingestion libre, signalement ROM non bloquant, zip-slip, chemin Windows absolu, zip-bomb, plafond d'entrées, archive invalide, désactivation, résolution chemin/base64, upload d'octets, idempotence du nœud, injection dans `load_memory`, `zip_path` dans l'état initial, et blocage strict à la distribution. Suite totale : **101 tests passés**.
+
 ## Ce que je ne promets pas
 
 - Égaler Fable en raisonnement brut : aucun modèle open-weight gratuit ne le fait en 2026 (meilleur open ~70/100 contre 93,2).
@@ -138,8 +147,9 @@ Tests P6 (`tests/test_p6_hierarchical_memory.py`) : fenêtre active, idempotence
 - Remplacer la ROM fournie par des assets générés : l'utilisateur a demandé les vrais sprites de la ROM.
 - Un contexte 1M réel : P6 compresse et borne le contexte (6 000 caractères par défaut), il n'augmente pas la fenêtre du modèle. Le « preserved thinking » de Fable reste hors de portée sans modèle dédié.
 - Un classifier LLM temps réel et un noyau verrouillé : le classifier P4 reste déterministe et local.
+- Une distribution propre d'un ZIP importé : P7 sert à **tester localement**. Il signale les assets non distribuables mais ne les remplace pas ; `audit_assets(strict=True)` reste obligatoire avant livraison.
 
-## Vérification P0 + P1 + P2 + P3 + P4 + P5 + P6
+## Vérification P0 + P1 + P2 + P3 + P4 + P5 + P6 + P7
 
 ```bash
 python -m pytest -q
@@ -147,4 +157,4 @@ python scripts/run_full_game_test.py
 python scripts/long_run.py --list --working-dir .
 ```
 
-La seconde commande relance les agents dans `%TEMP%\dbz_2_5d_smoke\` et doit afficher `visual_validation.status = "ok"` dans le rapport. Pour garantir que le livrable du bureau n'est jamais écrasé, le smoke utilise un `thread_id` unique (tableau noir/checkpoint neufs) et pose `DBZ_SMOKE_PROJECT`/`DBZ_SMOKE_EXE` : `build_snes_25d_game` force alors ces chemins, même si l'agent LLM ignore ceux de la requête. `--live` régénère volontairement le bureau ; comme la capture Mesen choisit la plus grande frame de combat, l'EXE n'est pas bit-à-bit reproductible. La troisième commande vérifie que les projets à reprendre sont bien visibles par le superviseur P5. L'onglet « Mémoire » de l'UI permet de compacter manuellement et d'inspecter les snapshots P6.
+La seconde commande relance les agents dans `%TEMP%\dbz_2_5d_smoke\` et doit afficher `visual_validation.status = "ok"` dans le rapport. Pour garantir que le livrable du bureau n'est jamais écrasé, le smoke utilise un `thread_id` unique (tableau noir/checkpoint neufs) et pose `DBZ_SMOKE_PROJECT`/`DBZ_SMOKE_EXE` : `build_snes_25d_game` force alors ces chemins, même si l'agent LLM ignore ceux de la requête. `--live` régénère volontairement le bureau ; comme la capture Mesen choisit la plus grande frame de combat, l'EXE n'est pas bit-à-bit reproductible. La troisième commande vérifie que les projets à reprendre sont bien visibles par le superviseur P5. L'onglet « Mémoire » de l'UI permet de compacter manuellement et d'inspecter les snapshots P6. Pour tester avec une archive sans contrôle licence : coller un chemin `.zip` ou son base64 dans la barre latérale, ou `python scripts/long_run.py "objectif" --zip "C:\\chemin\\archive.zip"`.

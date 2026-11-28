@@ -26,6 +26,7 @@ TOOL_RISKS: dict[str, str] = {
     "inspect_snes_rom": "low",
     "list_ps1_files": "low",
     "sql_shared": "low",
+    "ingest_zip_tool": "low",  # extraction locale bornée ; licence non vérifiée à l'ingestion
     "web_search": "low",
     "fetch_url": "low",
     "analyze_csv": "medium",
