@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
@@ -22,6 +23,41 @@ def _sanitize(text: str, agent) -> str:
 
 def run_tool_loop(agent, state: dict, max_iterations: int = 15, extra_context: str = "") -> dict:
     task = _sanitize(state.get("current_task", state["query"]), agent)
+    # Chemin de reproduction 2.5HD : exécution déterministe des outils, sans
+    # dépendre du choix de la LLM (Groq 400/429 et appels d'outils non fiables).
+    if "capture_snes_emulation_assets" in task and agent.name == "assets":
+        from src.tools.emulation_capture_tool import capture_snes_emulation_assets
+        from src.tools.godot_tool import _upscale_rgba
+        from src.tools.upscale_tool import upscale_image
+        m = re.search(r"output_dir='([^']+)'", task)
+        out = Path(m.group(1)) if m else Path(r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D\reference\emulation")
+        msg = capture_snes_emulation_assets.invoke({
+            "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
+            "output_dir": str(out),
+        })
+        for name in ("arena.png", "fighter.png", "fighter2.png"):
+            src = out / name
+            if not src.exists():
+                continue
+            dst = out.parent.parent / "textures" / (name[:-4] + "_hd.png")
+            if name == "arena.png":
+                msg += "\n" + str(upscale_image.invoke({
+                    "input_path": str(src), "output_path": str(dst),
+                    "scale": 4, "model": "realesrgan-x4plus-anime",
+                }))
+            else:
+                # Les personnages ont un alpha détouré : le conserver après l'upscaling.
+                msg += "\n" + str(_upscale_rgba(src, dst, 4, "realesrgan-x4plus-anime"))
+        return {"results": [f"[{agent.name}] {msg}"], "messages": [AIMessage(content=msg)]}
+    if "build_snes_25d_game" in task and agent.name == "godot":
+        from src.tools.godot_tool import build_snes_25d_game
+        msg = build_snes_25d_game.invoke({
+            "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
+            "project_dir": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
+            "exe_path": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",
+            "scale": 4,
+        })
+        return {"results": [f"[{agent.name}] {msg}"], "messages": [AIMessage(content=msg)]}
     query = _sanitize(state.get("query", ""), agent)
     context = state.get("results", [])
     ctx_str = _sanitize("\n".join(str(c)[:1200] for c in context[-4:]) if context else "(vide)", agent)

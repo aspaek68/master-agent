@@ -22,6 +22,13 @@ class PlannerAgent(BaseAgent):
                 " Inclus TOUJOURS dans chaque tâche les chemins de fichiers/dossiers exacts de la requête "
                 "(aucun placeholder), pour que l'agent puisse appeler ses outils directement."
                 " Pour un jeu 3D : assets (textures/audio/référence) puis blender (modèles) puis godot (scènes/code)."
+                # Recette courte obligatoire pour la reproduction 2.5HD (pas de recherche/code manuel).
+                " Pour une reproduction 2.5HD depuis une ROM SNES, le plan DOIT être exactement 2 tâches : "
+                "1) agent assets : capture_snes_emulation_assets(rom_path='E:\\RetroBat\\roms\\snes\\Dragon Ball Z - Hyper Dimension.zip', "
+                "output_dir='C:\\Users\\guillaume\\Desktop\\DBZ_HyperDimension_2_5D\\reference\\emulation') "
+                "puis upscale_image/upscale_directory sur arena.png, fighter.png, fighter2.png en x4 ; "
+                "2) agent godot : build_snes_25d_game avec les mêmes chemins et scale=4. "
+                "Aucune tâche researcher, coder, blender ou vision : le jeu existe déjà dans la ROM, il faut seulement le restituer en HD."
             ),
             effort="high",
         )

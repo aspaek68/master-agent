@@ -22,17 +22,19 @@ LOG = Path(r"C:\Users\guillaume\AppData\Local\Temp\opencode\dbz_full_run.log")
 TIMINGS = Path(r"C:\Users\guillaume\AppData\Local\Temp\opencode\dbz_timings.json")
 
 QUERY = (
-    "Reproduis Dragon Ball Z - Hyper Dimension en prototype 2.5D HD jouable à la manette. "
-    f"Source des sprites : {ROM}. "
-    "Étapes obligatoires : inspect_snes_rom puis extract_snes_sprites (vraies tuiles 4 bpp), "
-    "upscale_image avec Real-ESRGAN local en x4, puis crée le JEU COMPLET dans "
-    f"{PROJECT} et exporte {EXE}. "
-    "Utilise build_snes_25d_game pour assembler le tout si nécessaire : il crée la scène Godot, "
-    "le HUD, les projectiles, les sons et configure la manette universelle "
-    "(stick gauche/D-pad, A ou Cross = saut, X ou Square = dash, Y ou Triangle = attaque, "
-    "Start = rejouer). Vérifie avec run_godot puis export_godot_windows. "
-    "À la fin, donne le temps total écoulé et le temps passé par agent. "
-    "Le prototype local est autorisé : audit_assets en mode par défaut, pas de blocage."
+    "Recrée Dragon Ball Z - Hyper Dimension en prototype 2.5HD jouable à la manette. "
+    f"ROM source : {ROM}. Le jeu, l'histoire, les personnages, les maps et le gameplay existent déjà "
+    "dans la ROM : il faut seulement restituer les vrais écrans en HD, pas inventer un nouveau jeu. "
+    "Étapes obligatoires, dans cet ordre : "
+    "1) agent assets : capture_snes_emulation_assets(rom_path, output_dir=<projet>/reference/emulation) "
+    "pour obtenir arena.png, fighter.png, fighter2.png depuis Mesen 2 headless, puis upscale_image/"
+    "upscale_directory avec realesrgan-x4plus-anime en x4 ; "
+    f"2) agent godot : build_snes_25d_game avec project_dir={PROJECT} et exe_path={EXE}, scale=4. "
+    "Cet outil capture/upscale les vrais assets, crée la scène Godot, le HUD, les projectiles, les sons, "
+    "configure la manette universelle (stick/D-pad, A/Cross saut, X/Square dash, Y/Triangle attaque, "
+    "Start rejouer), vérifie avec run_godot puis exporte un EXE autonome. "
+    "Le prototype local est autorisé : audit_assets en mode par défaut, pas de blocage. "
+    "À la fin, donne le temps total écoulé et le temps passé par agent."
 )
 
 

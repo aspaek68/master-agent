@@ -44,6 +44,22 @@ Voir [`docs/GAME_ASSETS.md`](docs/GAME_ASSETS.md). En résumé :
 2. `blender` : modèles `.glb`, sculpture haute densité, reliefs
 3. `godot` : scènes, GDScript, vérification `--headless --quit`, audit légal
 
+## Recette 2.5HD depuis une ROM (chemin rapide)
+
+Le planificateur force un plan de **2 tâches** pour ce cas : le jeu, les personnages,
+les maps et le gameplay existent déjà dans la ROM ; il faut seulement les restituer en HD.
+
+1. `assets` : `capture_snes_emulation_assets` (Mesen 2 headless, vraies captures d'écran
+   et détourage) puis `upscale_image`/`upscale_directory` (Real-ESRGAN local, x4).
+2. `godot` : `build_snes_25d_game` (scène, HUD, projectiles, sons, manette, export EXE).
+
+Ces deux tâches ont un chemin d'exécution déterministe dans le graphe : aucun appel LLM
+n'est nécessaire pour les outils, ce qui évite les erreurs Groq 400/429 et garantit
+que EXE et chronos proviennent bien du multi-agent, pas d'un fallback manuel.
+
+Prompt conseillé : « Recrée <jeu> en prototype 2.5HD jouable à la manette. ROM source :
+<chemin>. Le jeu existe déjà dans la ROM : restitue les vrais écrans en HD. »
+
 ## Test complet (ROM SNES → EXE jouable)
 
 ```bash

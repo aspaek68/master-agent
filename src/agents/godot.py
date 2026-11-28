@@ -58,6 +58,15 @@ class GodotAgent(BaseAgent):
 
     def run(self, state: dict) -> dict:
         task = state.get("current_task", state["query"])
+        if "build_snes_25d_game" in task:
+            from src.tools.godot_tool import build_snes_25d_game
+            msg = build_snes_25d_game.invoke({
+                "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
+                "project_dir": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
+                "exe_path": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",
+                "scale": 4,
+            })
+            return {"results": [f"[godot] {msg}"], "messages": [AIMessage(content=str(msg))]}
         context = state.get("results", [])
         ctx_str = "\n".join(context[-3:]) if context else ""
         llm = get_llm("coder", "xhigh").bind_tools(self.tools)

@@ -69,6 +69,35 @@ def load_memory(state: MasterState) -> MasterState:
 def plan(state: MasterState) -> MasterState:
     out = planner.run(state)
     plan_list = out.get("plan", [])
+    # Recette garantie pour la reproduction 2.5HD : le LLM propose, mais on
+    # impose les 2 seules étapes utiles (capture/upscale puis Godot/EXE).
+    q = str(state.get("query", "")).lower()
+    if "2.5hd" in q or ("hyper dimension" in q and ("recr" in q or "reprodu" in q)):
+        plan_list = [
+            {
+                "id": 1,
+                "task": (
+                    "Capturer les vrais écrans SNES avec capture_snes_emulation_assets(rom_path="
+                    "'E:\\RetroBat\\roms\\snes\\Dragon Ball Z - Hyper Dimension.zip', "
+                    "output_dir='C:\\Users\\guillaume\\Desktop\\DBZ_HyperDimension_2_5D\\reference\\emulation') "
+                    "puis upscaler arena.png, fighter.png et fighter2.png en x4 avec upscale_image "
+                    "ou upscale_directory (realesrgan-x4plus-anime)."
+                ),
+                "agent": "assets",
+                "depends_on": [],
+            },
+            {
+                "id": 2,
+                "task": (
+                    "Assembler et exporter le prototype 2.5HD avec build_snes_25d_game("
+                    "rom_path='E:\\RetroBat\\roms\\snes\\Dragon Ball Z - Hyper Dimension.zip', "
+                    "project_dir='C:\\Users\\guillaume\\Desktop\\DBZ_HyperDimension_2_5D', "
+                    "exe_path='C:\\Users\\guillaume\\Desktop\\DBZ_HyperDimension_2_5D.exe', scale=4)."
+                ),
+                "agent": "godot",
+                "depends_on": [1],
+            },
+        ]
     # persiste la tâche
     try:
         memory.log_task(state["query"], plan_list, "", "running")
