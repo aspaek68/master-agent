@@ -102,6 +102,13 @@ planner = PlannerAgent()
 memory = StructuredMemory()
 
 
+def _hierarchical_memory():
+    """Fabrique injectable (les tests remplacent cette fonction)."""
+    from src.memory.hierarchy import HierarchicalMemory
+
+    return HierarchicalMemory()
+
+
 def _initial_state(
     query: str,
     memory_ctx: str = "",
@@ -194,6 +201,17 @@ def load_memory(state: MasterState) -> MasterState:
         board = memory.board_context(state.get("thread_id", "default"))
         if board:
             txt = (txt + "\n" + board).strip()
+    except Exception:
+        pass
+    # P6 : mémoire hiérarchique — snapshots archivés + faits pertinents +
+    # événements chauds, dans un budget borné. Ne jamais faire échouer le graphe.
+    try:
+        if getattr(settings, "hierarchical_memory", True):
+            tiered = _hierarchical_memory().context(
+                state.get("thread_id", "default"), state.get("query", "")
+            )
+            if tiered:
+                txt = (txt + "\n" + tiered).strip()
     except Exception:
         pass
     emit("memory_loaded", thread_id=state.get("thread_id", "default"), size=len(txt))

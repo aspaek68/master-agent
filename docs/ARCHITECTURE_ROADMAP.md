@@ -56,14 +56,14 @@ Le P0 complet est en place dans le code :
 
 Tests P1 (`tests/test_p1_architecture.py`) : 8 contrats sans LLM ni réseau. Suite totale : **40 tests passés**.
 
-## Écart restant avec Fable (après P5)
+## Écart restant avec Fable (après P6)
 
-| Axe | Fable 5.2 | Master Agent après P4 |
+| Axe | Fable 5.2 | Master Agent après P6 |
 |---|---|---|
 | Orchestration | Lead auto-organise 1000+ sous-agents, rôles dynamiques | Tableau noir SQL, self-claim atomique, arbre de sous-tâches, 6 helpers locaux en parallèle |
 | Long-horizon | Sessions de plusieurs heures/jours, checkpoints persistants | Checkpoints SQLite + reprise par `thread_id` ; superviseur par passes (P5), rappels de temps au lead, helpers inactifs réorientés ; plafond 24 h par défaut |
-| Mémoire partagée | Graphe de preuves, contexte 1M, preserved thinking | SQLite + VectorStore + RAG + `claims` + `announce/notes/subtasks/landed` |
-| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + verifiers audio/code/scène + 71 tests unitaires (dont 10 contrats P5) |
+| Mémoire partagée | Graphe de preuves, contexte 1M, preserved thinking | SQLite + VectorStore + RAG + `claims` + `announce/notes/subtasks/landed`; hiérarchie working/settled/archived avec compaction déterministe (P6), contexte borné (pas de 1M réel) |
+| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + verifiers audio/code/scène + 86 tests unitaires (dont 15 contrats P6) |
 | Observabilité | Traçage de chaque décision | Journal JSONL de chaque nœud/outil + timeline Streamlit + audit hors-ligne |
 | Sécurité | Classifiers LLM, audits sandbox-escape, noyau verrouillé | Classifier local déterministe, monitor hors-ligne, Docker par helper sans réseau, HITL, `strict=True` ; classifier LLM et noyau verrouillé à faire |
 
@@ -119,13 +119,27 @@ Tests P4 (`tests/test_p3_p4_autonomy.py`) : classifier, `ToolBlocked` tracé, id
 
 Tests P5 (`tests/test_p5_long_horizon.py`) : seuils dédupliqués, désactivation, publication sur le tableau noir et dans le journal, remise à zéro sur reprise, revendication inactive libérée, lead qui réassigne, superviseur qui relance un arrêt budgétaire puis s'arrête sur complétion / absence de progrès / date limite, CLI `--list`. La suite reste sans LLM, réseau ni Docker.
 
+## P6 — IMPLÉMENTÉ (mémoire hiérarchique)
+
+1. **Trois niveaux** (`src/memory/hierarchy.py`)
+   - **Working** : les `MEMORY_WORKING_EVENTS` (40) derniers événements du thread, lus depuis `data/events.jsonl`.
+   - **Settled** : faits structurés, `claims` et tableau noir P3, déjà persistés en SQLite (aucun changement de schéma pour eux).
+   - **Archived** : nouvelle table `memory_snapshots` — lots de `MEMORY_SNAPSHOT_EVENTS` (150) événements sortis de la fenêtre, avec compteurs par type et faits marquants (`plan`, `validate`, `review`, `monitor_block`, `run_end`, …).
+2. **Compaction idempotente et bornée** : `compact()` utilise le `to_ts` du dernier snapshot comme curseur ; un checkpoint rejoué ou une reprise ne crée pas de doublon. Les événements internes `memory_compacted` sont exclus du journal lu, pour ne pas déplacer la fenêtre à chaque passe. `MEMORY_JOURNAL_CAP` (20 000 lignes) borne la lecture.
+3. **Contexte reconstruit** : `context(thread_id, query)` assemble archives → faits pertinents (score lexical déterministe, aucun embedding cloud) → événements chauds, dans un plafond de `MEMORY_CONTEXT_CHARS` (6 000). `load_memory()` l'injette dans le contexte des agents via une fabrique injectable `_hierarchical_memory()` ; toute erreur est absorbée pour ne jamais faire échouer le graphe.
+4. **Contrôles** : `HIERARCHICAL_MEMORY=false` désactive compaction et injection ; `MEMORY_COMPACT_ON_LOAD=false` garde la compaction manuelle. UI : onglet « Mémoire » (stats des trois niveaux, snapshots, bouton « Compacter maintenant », aperçu du contexte).
+
+Tests P6 (`tests/test_p6_hierarchical_memory.py`) : fenêtre active, idempotence, lots, désactivation, faits marquants, persistance entre instances, journalisation, budget de caractères, pertinence lexicale, stats, intégration à `load_memory` et tolérance aux pannes. Suite totale : **86 tests passés**.
+
 ## Ce que je ne promets pas
 
 - Égaler Fable en raisonnement brut : aucun modèle open-weight gratuit ne le fait en 2026 (meilleur open ~70/100 contre 93,2).
 - 1000 agents sur la machine : objectif réaliste ≈ une dizaine d'agents bien coordonnés, avec reprise et validation.
 - Remplacer la ROM fournie par des assets générés : l'utilisateur a demandé les vrais sprites de la ROM.
+- Un contexte 1M réel : P6 compresse et borne le contexte (6 000 caractères par défaut), il n'augmente pas la fenêtre du modèle. Le « preserved thinking » de Fable reste hors de portée sans modèle dédié.
+- Un classifier LLM temps réel et un noyau verrouillé : le classifier P4 reste déterministe et local.
 
-## Vérification P0 + P1 + P2 + P3 + P4 + P5
+## Vérification P0 + P1 + P2 + P3 + P4 + P5 + P6
 
 ```bash
 python -m pytest -q
@@ -133,4 +147,4 @@ python scripts/run_full_game_test.py
 python scripts/long_run.py --list --working-dir .
 ```
 
-La seconde commande relance les agents dans `%TEMP%\dbz_2_5d_smoke\` et doit afficher `visual_validation.status = "ok"` dans le rapport. Pour garantir que le livrable du bureau n'est jamais écrasé, le smoke utilise un `thread_id` unique (tableau noir/checkpoint neufs) et pose `DBZ_SMOKE_PROJECT`/`DBZ_SMOKE_EXE` : `build_snes_25d_game` force alors ces chemins, même si l'agent LLM ignore ceux de la requête. `--live` régénère volontairement le bureau ; comme la capture Mesen choisit la plus grande frame de combat, l'EXE n'est pas bit-à-bit reproductible. La troisième commande vérifie que les projets à reprendre sont bien visibles par le superviseur P5.
+La seconde commande relance les agents dans `%TEMP%\dbz_2_5d_smoke\` et doit afficher `visual_validation.status = "ok"` dans le rapport. Pour garantir que le livrable du bureau n'est jamais écrasé, le smoke utilise un `thread_id` unique (tableau noir/checkpoint neufs) et pose `DBZ_SMOKE_PROJECT`/`DBZ_SMOKE_EXE` : `build_snes_25d_game` force alors ces chemins, même si l'agent LLM ignore ceux de la requête. `--live` régénère volontairement le bureau ; comme la capture Mesen choisit la plus grande frame de combat, l'EXE n'est pas bit-à-bit reproductible. La troisième commande vérifie que les projets à reprendre sont bien visibles par le superviseur P5. L'onglet « Mémoire » de l'UI permet de compacter manuellement et d'inspecter les snapshots P6.

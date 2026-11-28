@@ -68,6 +68,14 @@ class Settings(BaseSettings):
     long_run_max_hours: float = 24.0     # plafond d'une session supervisée
     long_run_pass_minutes: int = 30      # budget d'une passe dans la session supervisée
 
+    # Mémoire P6 : hiérarchie working / settled / archived, compaction sans LLM
+    hierarchical_memory: bool = True     # False = ancien contexte P1/P3 uniquement
+    memory_working_events: int = 40      # événements récents gardés « chauds »
+    memory_snapshot_events: int = 150    # événements par snapshot archivé
+    memory_context_chars: int = 6000     # plafond du contexte reconstruit
+    memory_journal_cap: int = 20_000     # lignes de journal lues au plus
+    memory_compact_on_load: bool = True  # compacter avant d'injecter le contexte
+
     # Routeur LLM P2 (local-first, cache de santé, circuit-breaker)
     llm_local_first: bool = True          # False = ancien ordre cloud-first
     llm_provider_order: list[str] = ["ollama", "jan", "lmstudio", "groq", "deepseek", "openrouter", "requesty", "huggingface"]

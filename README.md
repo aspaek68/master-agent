@@ -6,7 +6,7 @@ Plateforme multi-agents open source visant à se rapprocher des capacités de Cl
 (reasoning profond, orchestration de sous-agents, mémoire longue, vision, coding continu)
 avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender.
 
-⚠️ Écart actuel (28/11/2026) après le **P3/P4/P5** : plan typé, budget, validation visuelle + verifiers, checkpoints SQLite avec reprise réelle, graphe de preuves, **tableau noir SQL partagé avec self-claim et arbre de sous-tâches dynamique**, timeline JSONL, routeur LLM local-first avec circuit-breaker, registre d'outils + HITL, sandbox Docker obligatoire, **conteneur dédié par helper, classifier des appels d'outils et monitor hors-ligne**, et **sessions long-horizon avec rappels de temps, reprise automatique et réorientation des helpers inactifs**. Reste un écart avec Fable 5.2 (1000+ agents, classifier LLM, contexte 1M, noyau verrouillé). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
+⚠️ Écart actuel (28/11/2026) après le **P3/P4/P5/P6** : plan typé, budget, validation visuelle + verifiers, checkpoints SQLite avec reprise réelle, graphe de preuves, **tableau noir SQL partagé avec self-claim et arbre de sous-tâches dynamique**, timeline JSONL, routeur LLM local-first avec circuit-breaker, registre d'outils + HITL, sandbox Docker obligatoire, **conteneur dédié par helper, classifier des appels d'outils et monitor hors-ligne**, **sessions long-horizon avec rappels de temps, reprise automatique et réorientation des helpers inactifs**, et **mémoire hiérarchique avec compaction déterministe du journal**. Reste un écart avec Fable 5.2 (1000+ agents, classifier LLM, contexte 1M réel, noyau verrouillé). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
 
 ## Stack
 - LLM local : Ollama (DeepSeek-R1, Qwen 3.8, Gemma 4 vision)
@@ -52,6 +52,13 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - **Reprise automatique par passe** : `python scripts/long_run.py --resume --hours 24 --pass-minutes 30` relance le même `thread_id` après chaque arrêt budgétaire, jusqu'à complétion, absence de progrès ou date limite. Le superviseur n'invente pas de progrès : il s'arrête sur `aucun progrès détecté`.
 - **Helpers inactifs réorientés** : une sous-tâche revendiquée depuis `HELPER_IDLE_TIMEOUT` secondes sans résultat redevient `open` et l'annonce est publiée (`idle_reassigned`). Personne n'attend un helper disparu.
 - Le superviseur reste opt-in (`LONG_RUN_AUTO_RESUME=false`) et n'utilise aucun service cloud supplémentaire.
+
+## Mémoire P6 — hiérarchique et compactée
+- **Trois niveaux** : `working` (événements récents), `settled` (faits, preuves, tableau noir SQLite), `archived` (snapshots de décisions/erreurs dans `memory_snapshots`).
+- **Compaction déterministe** : `HierarchicalMemory.compact(thread_id)` archive les événements sortis de la fenêtre (`MEMORY_WORKING_EVENTS`), par lots de `MEMORY_SNAPSHOT_EVENTS`, avec un curseur `to_ts` qui rend l'opération idempotente. `MEMORY_JOURNAL_CAP` borne la lecture du journal.
+- **Contexte borné et pertinent** : `context(thread_id, query)` reconstruit un contexte à partir des archives, des faits pertinents (score lexical local, aucun embedding cloud) et des événements chauds, plafonné à `MEMORY_CONTEXT_CHARS`. Il est injecté automatiquement dans `load_memory`.
+- **Contrôle** : `HIERARCHICAL_MEMORY=false` désactive l'injection ; `MEMORY_COMPACT_ON_LOAD=false` laisse la compaction manuelle. Onglet « Mémoire » de l'UI : stats, snapshots, bouton « Compacter maintenant ».
+- Ce n'est **pas** un contexte 1M : la mémoire est compactée et bornée, elle n'augmente pas la fenêtre du modèle.
 
 Reprendre un run ou un projet :
 

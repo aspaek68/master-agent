@@ -63,6 +63,17 @@ with st.sidebar:
     settings.helper_idle_timeout = int(st.number_input(
         "Helper inactif (minutes)", min_value=1, max_value=120, value=15,
     )) * 60
+    st.caption("Mémoire P6")
+    settings.hierarchical_memory = st.checkbox(
+        "Mémoire hiérarchique", value=True,
+        help="Compaction déterministe du journal, contexte borné et pertinent.",
+    )
+    settings.memory_context_chars = int(st.number_input(
+        "Contexte max (caractères)", min_value=512, max_value=40_000, value=6000, step=512,
+    ))
+    settings.memory_working_events = int(st.number_input(
+        "Événements chauds", min_value=5, max_value=500, value=40,
+    ))
     budget_kwargs = {
         "max_wall_time": wall_minutes * 60,
         "max_tokens": token_budget,
@@ -77,8 +88,8 @@ with st.sidebar:
 
 query = st.text_area("Votre requête", height=120, placeholder="Ex: Crée un jeu de serpent en Python avec tests...")
 
-tab_run, tab_timeline, tab_evidence, tab_long = st.tabs([
-    "Run", "Timeline", "Validation / Preuves", "Long-horizon",
+tab_run, tab_timeline, tab_evidence, tab_long, tab_memory = st.tabs([
+    "Run", "Timeline", "Validation / Preuves", "Long-horizon", "Mémoire",
 ])
 
 image_path = None
@@ -203,6 +214,43 @@ with tab_long:
         "Session supervisée (hors UI) : "
         "`python scripts/long_run.py --resume --hours 24 --pass-minutes 30`"
     )
+
+with tab_memory:
+    st.subheader("Mémoire hiérarchique (P6)")
+    st.caption(
+        "Working = événements récents, Settled = faits/preuves/tableau noir, "
+        "Archived = snapshots compactés une seule fois. Aucun LLM, aucun réseau."
+    )
+    try:
+        from src.memory.hierarchy import HierarchicalMemory
+
+        mem_p6 = HierarchicalMemory()
+        st.json(mem_p6.stats(thread_id))
+        if st.button("Compacter maintenant"):
+            n = mem_p6.compact(thread_id)
+            st.success(f"{n} snapshot(s) créé(s).")
+            st.rerun()
+        snaps = mem_p6.snapshots(thread_id, n=8)
+        if snaps:
+            st.dataframe([
+                {
+                    "de": int(s["from_ts"]),
+                    "à": int(s["to_ts"]),
+                    "événements": ", ".join(
+                        f"{k}:{v}" for k, v in sorted(
+                            s["counts"].items(), key=lambda kv: kv[1], reverse=True
+                        )[:5]
+                    ),
+                    "faits marquants": " | ".join(s["highlights"][:3])[:240],
+                }
+                for s in snaps
+            ], use_container_width=True, hide_index=True)
+        else:
+            st.info("Aucun snapshot : le journal est encore dans la fenêtre active.")
+        st.subheader("Contexte reconstruit")
+        st.code(mem_p6.context(thread_id, query) or "(vide)", language="text")
+    except Exception as exc:
+        st.caption(f"Mémoire hiérarchique indisponible : {exc}")
 
 st.divider()
 st.caption("Modèles: Groq (gratuit) + Ollama local. 100% open source. "
