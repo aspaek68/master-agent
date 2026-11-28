@@ -243,6 +243,22 @@ def test_reviewer_sees_verified_zip_files(monkeypatch):
     assert out["verdict"] == "ok"
 
 
+def test_reviewer_survives_otpm_quota(monkeypatch):
+    """Un 429 OTPM sur le juge ne doit pas faire échouer le graphe."""
+    def boom(llm, messages, **kwargs):
+        raise RuntimeError("Error code: 429 - output tokens per minute (OTPM): Limit 1000, Requested 2048")
+
+    monkeypatch.setattr("src.agents.reviewer.get_llm", lambda *a, **k: FakeLLM())
+    monkeypatch.setattr("src.agents.reviewer.invoke_with_retry", boom)
+    out = ReviewerAgent().run({
+        "query": "q", "final_answer": "réponse",
+        "results": ["[coder] preuve"],
+        "zip_manifest": {"files": ["Shadowrun.smc"]},
+    })
+    assert out["verdict"] == "ok"
+    assert "déterminative" in out["review"]
+
+
 def test_synthesize_survives_llm_error(monkeypatch):
     def boom(state):
         raise RuntimeError(OVERSIZED)

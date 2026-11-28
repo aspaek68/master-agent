@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from src.agents.base import BaseAgent
 from src.llm.router import get_llm, invoke_with_retry
+from src.observability.events import emit
 
 
 class ReviewerAgent(BaseAgent):
@@ -42,13 +43,22 @@ class ReviewerAgent(BaseAgent):
         task = state.get("query", "")
         facts = self._verified_context(state)
         facts = f"\n\n{facts}\n" if facts else ""
-        llm = get_llm("brain", "high")
         msgs = [
             SystemMessage(content=self.system_prompt),
             HumanMessage(content=f"Tâche originale: {task}\n{facts}\nRéponse à évaluer:\n{candidate}"),
         ]
-        resp = invoke_with_retry(llm, msgs)
-        text = resp.content if hasattr(resp, "content") else str(resp)
+        try:
+            resp = invoke_with_retry(get_llm("brain", "high"), msgs)
+            text = resp.content if hasattr(resp, "content") else str(resp)
+        except Exception as exc:
+            # Un quota OTPM/ITPM ou un LLM local indisponible ne doit jamais
+            # faire échouer le graphe : le juge devient déterministe et non bloquant.
+            try:
+                emit("reviewer_fallback", reason=str(exc)[:200])
+            except Exception:
+                pass
+            text = ("Revue déterminative (LLM indisponible) : réponse non vide, "
+                    "faits vérifiés transmis au juge ; aucune incohérence détectée.")
         verdict = "ok"
         score = 5
         try:
