@@ -13,8 +13,8 @@ langchain-groq>=0.2.0
 langchain-openai>=0.2.0
 huggingface_hub>=0.25.0
 
-# Memory / RAG
-chromadb>=0.5.0
+# Memory / RAG (ChromaDB n'est pas utilisé : VectorStore numpy local,
+# et chromadb <0.6 impose numpy<2 qui entre en conflit avec numpy>=2.)
 sentence-transformers>=3.0.0
 duckdb>=1.1.0
 
