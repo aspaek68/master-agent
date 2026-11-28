@@ -50,4 +50,5 @@ Voir [`docs/GAME_ASSETS.md`](docs/GAME_ASSETS.md). En résumé :
 
 ## Licence
 MIT — tout est open source. Les outils externes intégrés conservent leur propre licence.
-N'intégrez pas d'assets extraits de jeux commerciaux dans un jeu distribué.
+Prototype local : les assets extraits sont autorisés (avis `ASSET_NOTICE.md`). Avant diffusion :
+`ASSET_POLICY_STRICT=true` ou `audit_assets(strict=True)` et assets originaux/CC0.

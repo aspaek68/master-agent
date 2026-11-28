@@ -43,9 +43,11 @@ class AssetsAgent(BaseAgent):
                 "et upscale_image (Real-ESRGAN ncnn-vulkan, GPU local) pour obtenir des sprites HD neuronaux "
                 "sans aucun effet procédural. "
                 "Range les fichiers dans <projet>/textures, <projet>/audio, <projet>/models et <projet>/reference. "
-                "AVERTISSEMENT : n'intègre jamais dans un jeu distribué des assets extraits d'un titre commercial. "
-                "Avant de terminer, appelle check_asset_source sur chaque asset importé et audit_assets sur le projet ; "
-                "corrige tous les avertissements. Préfère des assets originaux ou CC0 et trace les licences."
+                "Pour un PROTOTYPE LOCAL, tu peux importer les sprites/textures extraits : appelle "
+                "check_asset_source(...) puis audit_assets(project_dir) en mode par défaut (non strict) ; "
+                "ils écrivent ASSET_NOTICE.md et n'empêchent pas le test visuel ni le chrono. "
+                "Pour une DISTRIBUTION, l'utilisateur appellera audit_assets(strict=True) et il faudra "
+                "remplacer ces ressources par des assets originaux ou CC0. Trace les licences."
                 "\n\n" + GODOT_3D_PLAYBOOK
             ),
             tools=[

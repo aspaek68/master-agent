@@ -72,10 +72,14 @@ Formats propriétaires désormais décodables (toujours en référence) :
   analyse en flux par blocs de 8 Mo (testé sur `ACE2.DAT`, 98 Mo).
 - `xa_to_wav` : audio CD-XA ADPCM 4/8 bits, mono/stéréo, 37728/18900 Hz.
 
-⚠️ **Légal** : l'extraction sert à analyser la structure d'un jeu (gameplay, niveaux,
-palettes) pour créer une œuvre originale. `check_asset_source` bloque tout fichier issu de
-`reference/` ou d'une image disque, et `audit_assets(project_dir)` scanne les `.gd/.tscn`
-avant livraison. Les agents `assets` et `godot` appellent cet audit automatiquement.
+⚠️ **Légal — deux modes** :
+- **Prototype local** (par défaut) : `check_asset_source` et `audit_assets(project_dir)`
+  **autorisent** l'usage des extraits pour tester le rendu et chronométrer le multi-agent.
+  Ils écrivent simplement `ASSET_NOTICE.md` dans le projet pour rappeler que ce prototype
+  n'est pas distribuable. Les agents `assets` et `godot` appellent cet audit automatiquement.
+- **Distribution** : `audit_assets(project_dir, strict=True)` (ou `ASSET_POLICY_STRICT=true`)
+  bloque toute référence à `reference/` ou à une image disque. Il faut alors remplacer
+  les ressources par des assets originaux ou CC0.
 
 ## 5. ROM SNES → sprites HD — agent `assets` (analyse, 100 % local)
 
@@ -99,8 +103,9 @@ tuiles extraites (polices, motifs), puis agrandies ×4 en 512×160.
 `upscale_directory` traite tout un lot en un seul appel GPU. `model` accepte
 `realesrgan-x4plus` (général) ou `realesrgan-x4plus-anime` (sprites/dessins animés).
 
-⚠️ Même règle que pour la PS1 : sprites extraits d'une ROM commerciale = **référence only**,
-ne pas les distribuer dans le jeu livré (`audit_assets` le vérifie).
+Ces sprites HD peuvent être chargés dans `res://reference/snes/*.png` pour un **prototype
+local jouable** : c'est précisément le cas d'usage pour mesurer le rendu 2.5D et le temps
+de fabrication par le multi-agent. Seule la publication passe en `strict=True`.
 
 ## 6. Assemblage — agent `godot`
 

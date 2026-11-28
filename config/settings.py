@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     sandbox_timeout: int = 60
     max_agent_iterations: int = 15
     enable_human_in_loop: bool = True
+    # False = prototype local avec assets extraits autorisés (avis ASSET_NOTICE.md).
+    # True = blocage avant distribution.
+    asset_policy_strict: bool = False
 
     # Génération d'assets (gratuit / local)
     blender_path: str = r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"

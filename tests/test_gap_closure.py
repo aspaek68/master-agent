@@ -62,12 +62,21 @@ def test_legal_guard(tmp_path):
     game = tmp_path / "monjeu"
     game.mkdir()
     (game / "main.gd").write_text('var t = load("res://reference/ACE2.DAT")\n', encoding="utf-8")
-    result = audit_assets.invoke({"project_dir": str(game)})
-    assert "AUDIT LÉGAL" in result and "ACE2.DAT" in result
-    blocked = check_asset_source.invoke({"source_path": str(game / "reference" / "ACE2.DAT"), "project_dir": str(game)})
+    # Prototype local : autorisé avec avertissement, jeu jouable pour le test visuel.
+    dev = audit_assets.invoke({"project_dir": str(game)})
+    assert "PROTOTYPE LOCAL AUTORISÉ" in dev and "ACE2.DAT" in dev
+    assert (game / "ASSET_NOTICE.md").exists()
+    ok = check_asset_source.invoke({"source_path": str(game / "reference" / "ACE2.DAT"), "project_dir": str(game)})
+    assert "PROTOTYPE LOCAL" in ok
+    # Distribution : blocage explicite.
+    strict = audit_assets.invoke({"project_dir": str(game), "strict": True})
+    assert "AUDIT STRICTE" in strict
+    blocked = check_asset_source.invoke({
+        "source_path": str(game / "reference" / "ACE2.DAT"), "project_dir": str(game), "strict": True,
+    })
     assert "BLOQUÉ" in blocked
     (game / "main.gd").write_text('var t = load("res://models/avion.glb")\n', encoding="utf-8")
-    assert "Audit légal OK" in audit_assets.invoke({"project_dir": str(game)})
+    assert "Audit OK" in audit_assets.invoke({"project_dir": str(game)})
 
 
 def test_heightmap_to_model(tmp_path):

@@ -34,8 +34,10 @@ class GodotAgent(BaseAgent):
                 "Utilise write_file pour créer les fichiers, run_shell pour lancer Godot en mode headless. "
                 "Les modèles .glb viennent de l'agent blender dans models/, les textures de l'agent assets dans textures/ "
                 "et les sons dans audio/. Charge-les via res://models/..., res://textures/..., res://audio/... . "
-                "Avant de terminer, appelle audit_assets(project_dir) et corrige toute référence à reference/ ou à "
-                "un fichier issu d'un jeu commercial (jamais dans le jeu distribué)."
+                "Pour un prototype local tu PEUX charger res://reference/snes/*.png pour tester le rendu 2.5D : "
+                "appelle audit_assets(project_dir) en mode par défaut, il écrit ASSET_NOTICE.md mais ne bloque pas. "
+                "Le test visuel et le chrono de fabrication sont autorisés. "
+                "Le blocage n'intervient que si l'utilisateur demande audit_assets(strict=True) avant distribution."
                 "\n\n" + GODOT_3D_PLAYBOOK
             ),
             tools=[write_file, read_file, list_dir, run_shell, run_godot, create_godot_project, audit_assets],
