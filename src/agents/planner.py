@@ -18,7 +18,8 @@ class PlannerAgent(BaseAgent):
             system_prompt=(
                 "Tu es un planificateur expert. Décompose la requête utilisateur en une liste "
                 "de sous-tâches atomiques et ordonnées. Réponds UNIQUEMENT en JSON valide : "
-                '{"plan": [{"id":1,"task":"...","agent":"researcher|coder|godot|analyst|vision|modifier|writer","depends_on":[]}]}'
+                '{"plan": [{"id":1,"task":"...","agent":"researcher|coder|godot|blender|assets|analyst|vision|modifier|writer","depends_on":[]}]}'
+                " Pour un jeu 3D : assets (textures/audio/référence) puis blender (modèles) puis godot (scènes/code)."
             ),
             effort="high",
         )
@@ -38,7 +39,7 @@ class PlannerAgent(BaseAgent):
         m = re.search(r"\{.*\}", text, re.S)
         if not m:
             return [{"id": 1, "task": text, "agent": "writer", "depends_on": []}]
-        valid = {"researcher", "coder", "godot", "analyst", "vision", "modifier", "writer"}
+        valid = {"researcher", "coder", "godot", "blender", "assets", "analyst", "vision", "modifier", "writer"}
         try:
             data = json.loads(m.group(0))
             plan = data.get("plan", [])

@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     max_agent_iterations: int = 15
     enable_human_in_loop: bool = True
 
+    # Génération d'assets (gratuit / local)
+    blender_path: str = r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
+    psxpackager_path: str = str(Path(__file__).resolve().parents[1] / "tools" / "psxpackager" / "psxpackager.exe")
+    huggingface_image_model: str = "stabilityai/stable-diffusion-2-1"
+
     # Chemins
     root_dir: Path = Path(__file__).resolve().parents[1]
 

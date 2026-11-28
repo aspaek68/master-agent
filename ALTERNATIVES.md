@@ -74,6 +74,19 @@ Utilisation : `heretic --model <model> --save-directory <output>`
 | **PyOpenGL** 3.1.10 | 3D | Bindings OpenGL |
 | **Godot 4.7.2** | 3D/2D | Moteur de jeu complet (GDScript) |
 
+## Création d'assets (combler le gap graphique)
+
+| Besoin | Outil intégré | Gratuit ? | Limite |
+|---|---|---|---|
+| Modèles 3D | **Blender 5.3** (`src/tools/blender_tool.py`, `.glb`) | Oui | Formes stylisées, pas de sculpt AAA |
+| Textures PBR | **numpy + PIL** (`src/tools/texture_tool.py`) | Oui | Procédural, pas de photogrammétrie |
+| Images photorealistes | **Hugging Face Inference** (SD 2.1, token requis) | Oui (quotas) | Clé + quota gratuit |
+| Audio / musique | **numpy + wave** (`src/tools/audio_tool.py`) | Oui | Synthèse simple |
+| Extraction PS1 | **PSXPackager 1.7.0 + pycdlib** (`src/tools/ps1_tool.py`) | Oui | Référence only, licence à respecter |
+| Moteur de jeu | **Godot 4.7.2** (`tools/godot.exe`) | Oui | — |
+
+Voir `docs/GAME_ASSETS.md` pour le pipeline complet.
+
 ## Observabilité (remplacer Phoenix si indisponible)
 
 | Outil | Gratuit ? | Notes |

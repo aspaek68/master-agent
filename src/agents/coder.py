@@ -18,6 +18,7 @@ class CoderAgent(BaseAgent):
                 "Tu es un développeur senior expert en jeux vidéo et en Python. "
                 "Bibliothèques de jeu disponibles : arcade, pyglet, moderngl, tcod, PyOpenGL, pygame (si installé). "
                 "Moteur 3D disponible : Godot 4 (tools/godot.exe). "
+                "Assets disponibles via les agents blender (modèles .glb) et assets (textures PBR, audio, références PS1). "
                 "Tu écris du code propre, testé, et tu itères : écris → exécute → corrige les erreurs. "
                 "Utilise run_python pour tester, write_file pour sauvegarder, read_file pour inspecter. "
                 "Ne t'arrête pas tant que le code ne passe pas les tests. "

@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from src.agents.base import BaseAgent
 from src.llm.router import get_llm
 from src.tools.file_ops import write_file, read_file, list_dir, run_shell
+from src.tools.game_knowledge import GODOT_3D_PLAYBOOK
 from src.tools.godot_tool import run_godot, create_godot_project
 
 import os
@@ -29,7 +30,10 @@ class GodotAgent(BaseAgent):
                 "Pas d'assets externes payants : formes, couleurs, sons générés. "
                 "Vérifie les nœuds, signaux et chemins res:// après chaque modification. "
                 "Explique brièvement les changements en français. "
-                "Utilise write_file pour créer les fichiers, run_shell pour lancer Godot en mode headless."
+                "Utilise write_file pour créer les fichiers, run_shell pour lancer Godot en mode headless. "
+                "Les modèles .glb viennent de l'agent blender dans models/, les textures de l'agent assets dans textures/ "
+                "et les sons dans audio/. Charge-les via res://models/..., res://textures/..., res://audio/... ."
+                "\n\n" + GODOT_3D_PLAYBOOK
             ),
             tools=[write_file, read_file, list_dir, run_shell, run_godot, create_godot_project],
             effort="xhigh",

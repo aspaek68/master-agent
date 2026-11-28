@@ -7,6 +7,8 @@ from typing import Annotated, TypedDict
 from langgraph.graph import END, StateGraph
 
 from src.agents.analyst import AnalystAgent
+from src.agents.assets import AssetsAgent
+from src.agents.blender import BlenderAgent
 from src.agents.coder import CoderAgent
 from src.agents.godot import GodotAgent
 from src.agents.modifier import ModifierAgent
@@ -36,6 +38,8 @@ AGENTS = {
     "researcher": ResearcherAgent(),
     "coder": CoderAgent(),
     "godot": GodotAgent(),
+    "blender": BlenderAgent(),
+    "assets": AssetsAgent(),
     "analyst": AnalystAgent(),
     "vision": VisionAgent(),
     "modifier": ModifierAgent(),
