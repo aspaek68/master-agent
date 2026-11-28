@@ -6,7 +6,7 @@ Plateforme multi-agents open source visant à se rapprocher des capacités de Cl
 (reasoning profond, orchestration de sous-agents, mémoire longue, vision, coding continu)
 avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender.
 
-⚠️ Écart actuel (28/11/2026) après le **P1** : plan typé, budget, validation visuelle, checkpoints SQLite avec reprise réelle, graphe de preuves, lead/helpers bornés, timeline JSONL et boucle tool-calling commune. Reste un écart avec Fable 5.2 (1000+ sous-agents, sessions de plusieurs jours, sandbox renforcée). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
+⚠️ Écart actuel (28/11/2026) après le **P2** : plan typé, budget, validation visuelle + verifiers, checkpoints SQLite avec reprise réelle, graphe de preuves, lead/helpers bornés, timeline JSONL, routeur LLM local-first avec circuit-breaker, registre d'outils + HITL et sandbox Docker obligatoire. Reste un écart avec Fable 5.2 (1000+ sous-agents, sessions de plusieurs jours, classifiers). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
 
 ## Stack
 - LLM local : Ollama (DeepSeek-R1, Qwen 3.8, Gemma 4 vision)
@@ -29,6 +29,12 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - **Lead / helpers** : les tâches indépendantes du plan sont exécutées en parallèle borné (`max_parallel_helpers`, 2 par défaut), chaque helper avec un contexte isolé.
 - **Observabilité** : `data/events.jsonl` (`node_start`, `tool_call`, `helper_done`, `validation`, `run_end`…) et onglet Timeline dans l'UI.
 - **Boucle tool-calling commune** : `settings.max_agent_iterations`, outils inconnus neutralisés, synthèse forcée à la sortie.
+
+## Sécurité P2
+- **Routeur local-first** : Ollama/Jan/LM Studio d'abord, health cache (TTL 120 s) et circuit-breaker par provider ; `llm_local_first=False` restaure l'ancien ordre.
+- **Sandbox Docker obligatoire** pour `run_python` (`docker_required=True`, plus de fallback local silencieux).
+- **Registre d'outils** : niveau de risque + audit JSONL + HITL sur les outils `high` en `run_master_hitl` (`tool_approver` surchargeable). Heretic reste opt-in.
+- **Verifiers** : audio/code/scène agrégés dans `visual_validation.verifiers` ; un artifact manquant est `skipped`, pas une erreur.
 
 Reprendre un run ou un projet :
 

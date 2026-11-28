@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from config.settings import settings
 from src.llm.router import get_llm, invoke_with_retry
 from src.observability.events import emit
+from src.safety.tool_registry import call_tool
 
 
 def _sanitize(text: str, agent) -> str:
@@ -55,7 +56,7 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
         from src.tools.upscale_tool import upscale_image
         m = re.search(r"output_dir='([^']+)'", task)
         out = Path(m.group(1)) if m else Path(r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D\reference\emulation")
-        msg = capture_snes_emulation_assets.invoke({
+        msg = call_tool(capture_snes_emulation_assets, {
             "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
             "output_dir": str(out),
         })
@@ -65,7 +66,7 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
                 continue
             dst = out.parent.parent / "textures" / (name[:-4] + "_hd.png")
             if name == "arena.png":
-                msg += "\n" + str(upscale_image.invoke({
+                msg += "\n" + str(call_tool(upscale_image, {
                     "input_path": str(src), "output_path": str(dst),
                     "scale": 4, "model": "realesrgan-x4plus-anime",
                 }))
@@ -76,7 +77,7 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
         return {"results": [f"[{agent.name}] {msg}"], "messages": [AIMessage(content=msg)]}
     if "build_snes_25d_game" in task and agent.name == "godot":
         from src.tools.godot_tool import build_snes_25d_game
-        msg = build_snes_25d_game.invoke({
+        msg = call_tool(build_snes_25d_game, {
             "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
             "project_dir": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
             "exe_path": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",
@@ -116,7 +117,7 @@ def run_tool_loop(agent, state: dict, max_iterations: int | None = None, extra_c
                 result = f"Outil inconnu: {tc['name']}"
             else:
                 try:
-                    result = tool.invoke(tc["args"])
+                    result = call_tool(tool, tc["args"])
                 except Exception as exc:
                     ok = False
                     result = f"Erreur outil {tc['name']}: {exc}"

@@ -58,21 +58,28 @@ Tests P1 (`tests/test_p1_architecture.py`) : 8 contrats sans LLM ni réseau. Sui
 
 ## Écart restant avec Fable (après P1)
 
-| Axe | Fable 5.2 | Master Agent après P0 |
+| Axe | Fable 5.2 | Master Agent après P1 |
 |---|---|---|
 | Orchestration | Lead auto-organise 1000+ sous-agents, rôles dynamiques | 10 agents, plan typé, lead/helpers jusqu'à 4 en parallèle, dépendances respectées |
 | Long-horizon | Sessions de plusieurs heures/jours, checkpoints persistants | Checkpoints SQLite + reprise réelle par `thread_id` ; budget 30 min et 2 révisions par défaut |
 | Mémoire partagée | Graphe de preuves, contexte 1M, preserved thinking | SQLite + VectorStore + RAG + table `claims` vérifiée par la validation visuelle |
-| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + 40 tests unitaires |
+| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + verifiers audio/code/scène + 48 tests unitaires |
 | Observabilité | Traçage de chaque décision | Journal JSONL de chaque nœud/outil + timeline Streamlit + états structurés |
-| Sécurité | Classifiers, audits sandbox-escape | HITL simple, `strict=True`, subprocess ; registre d'outils et sandbox renforcée à faire |
+| Sécurité | Classifiers, audits sandbox-escape | Registre d'outils, HITL sur risques élevés, Docker obligatoire, `strict=True` ; classifiers à faire |
 
-## P2 — à faire ensuite
+## P2 — IMPLÉMENTÉ
 
-1. Registre d'outils avec niveaux de risque, timeout, audit d'invocation, HITL avant `run_shell`/écriture hors workspace.
-2. Sandbox Docker obligatoire pour le code généré, sans fallback local silencieux.
-3. Routeur LLM local-first configurable avec circuit-breaker et cache de santé (le routeur actuel est cloud-first et sonde le réseau à chaque `get_llm`).
-4. Vérificateurs dédiés par type d'artifact (audio, code, scènes Godot) en plus du juge visuel.
+1. **Routeur local-first + circuit-breaker** (`src/llm/router.py`, `src/llm/health.py`)
+   - `settings.llm_provider_order` (Ollama/Jan/LM Studio d'abord), `llm_local_first`, health cache TTL 120 s partagé avec `--doctor`, circuit-breaker par provider (3 échecs → cooldown 60 s). Plus de sonde réseau à chaque `get_llm`.
+   - `invoke_with_retry` garde le backoff 429 et enregistre succès/échecs dans le circuit-breaker.
+2. **Sandbox Docker obligatoire** (`src/safety/sandbox.py`, `src/tools/code_exec.py`)
+   - `docker_required=True` : plus de repli silencieux sur le subprocess local pour `run_python` ; `SandboxUnavailable` explicite si Docker manque. image/mémoire/CPU configurables.
+3. **Registre d'outils + HITL** (`src/safety/tool_registry.py`, `src/agents/base.py`, `src/agents/tool_loop.py`, `graph.py`)
+   - Chaque outil est journalisé (`tool_audit`) avec son niveau de risque ; wrapper transparent qui conserve `name`, `description` et `args_schema`. `run_master_hitl` installe un approbateur global pour les outils `high` (`run_shell`, `write_file`, `run_python`, …) et le restaure après le run. Heretic reste donc soumis à un opt-in explicite.
+4. **Vérificateurs dédiés** (`src/safety/verifiers.py`, `src/tools/visual_validation_tool.py`, `graph.py`)
+   - Audio (WAV décodables), code (GDScript cohérent), scène (`res://` résolubles). Le rapport `visual_validation` contient `verifiers` ; un échec alimente les `warnings` et la tâche de réparation. Artifact absent = `skipped`, pas d'échec.
+
+Tests P2 (`tests/test_p2_security.py`) : 8 contrats sans LLM, réseau ni Docker. Suite totale : **48 tests passés**.
 
 ## Ce que je ne promets pas
 
@@ -80,7 +87,7 @@ Tests P1 (`tests/test_p1_architecture.py`) : 8 contrats sans LLM ni réseau. Sui
 - 1000 agents sur la machine : objectif réaliste ≈ une dizaine d'agents bien coordonnés, avec reprise et validation.
 - Remplacer la ROM fournie par des assets générés : l'utilisateur a demandé les vrais sprites de la ROM.
 
-## Vérification P0 + P1
+## Vérification P0 + P1 + P2
 
 ```bash
 python -m pytest -q

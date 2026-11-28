@@ -45,6 +45,22 @@ class Settings(BaseSettings):
     # Orchestration P1
     max_parallel_helpers: int = 2         # helpers lead exécutés au plus en parallèle
 
+    # Routeur LLM P2 (local-first, cache de santé, circuit-breaker)
+    llm_local_first: bool = True          # False = ancien ordre cloud-first
+    llm_provider_order: list[str] = ["ollama", "jan", "lmstudio", "groq", "deepseek", "openrouter", "requesty", "huggingface"]
+    health_cache_ttl: int = 120           # secondes entre deux sondes du même provider
+    llm_probe_timeout: float = 2.0
+    circuit_breaker_threshold: int = 3   # échecs avant ouverture du circuit
+    circuit_breaker_cooldown: int = 60   # secondes avant nouveau essai
+
+    # Sécurité P2
+    docker_required: bool = True          # code non fiable : Docker obligatoire, pas de fallback local
+    docker_image: str = "python:3.12-slim"
+    docker_memory: str = "512m"
+    docker_cpus: str = "1"
+    tool_registry_enabled: bool = True    # journalise chaque appel d'outil + niveau de risque
+    hitl_risk_levels: list[str] = ["high"]  # niveaux nécessitant une approbation explicite
+
     # Génération d'assets (gratuit / local)
     blender_path: str = r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
     psxpackager_path: str = str(Path(__file__).resolve().parents[1] / "tools" / "psxpackager" / "psxpackager.exe")

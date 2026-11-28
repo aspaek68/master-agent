@@ -32,6 +32,7 @@ from src.agents.writer import WriterAgent
 from src.memory.structured import StructuredMemory
 from src.observability.events import emit
 from src.orchestrator.checkpoint import get_checkpointer
+from src.safety.tool_registry import set_approver
 from src.tools.visual_validation_tool import validate_game_render
 
 
@@ -468,6 +469,9 @@ def validate(state: MasterState) -> MasterState:
         wait_seconds=7,
     )
     reasons = str(result.get("vision", {}).get("reasons", ""))[:800]
+    verifier_warnings = result.get("warnings", []) or []
+    if verifier_warnings:
+        reasons = (reasons + " | " + " ; ".join(str(w) for w in verifier_warnings))[:800]
     # Le juge visuel transforme les preuves d'artifacts en preuves vérifiées
     # (elles sont ensuite réinjectées dans le contexte des agents suivants).
     try:
@@ -717,9 +721,30 @@ def run_master_hitl(
     max_revisions: int | None = None,
     image_path: str = "",
     resume: bool = False,
+    tool_approver=None,
 ):
-    """HITL sur checkpointer SQLite : l'approbation reprend exactement au nœud `review`."""
+    """HITL sur checkpointer SQLite : approbation des outils risqués + du nœud `review`."""
     emit("run_start", thread_id=thread_id, resume=bool(resume), hitl=True, query=str(query)[:200])
+    if tool_approver is None:
+        def tool_approver(name, args):
+            if approve_fn is None:
+                return True
+            return bool(approve_fn({"phase": "tool", "tool": name, "args": dict(args or {}),
+                                    "query": str(query)[:200]}))
+
+    set_approver(tool_approver)
+    try:
+        return _run_master_hitl_body(
+            query=query, approve_fn=approve_fn, thread_id=thread_id,
+            max_wall_time=max_wall_time, max_tokens=max_tokens, max_revisions=max_revisions,
+            image_path=image_path, resume=resume,
+        )
+    finally:
+        set_approver(None)
+
+
+def _run_master_hitl_body(query, approve_fn, thread_id, max_wall_time, max_tokens,
+                          max_revisions, image_path, resume):
     app = build_graph(interrupt_before=['review'], checkpointer=get_checkpointer())
     config = _run_config(thread_id)
     ctx, mem = _conversation_context(thread_id)

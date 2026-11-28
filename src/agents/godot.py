@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage
 from src.agents.base import BaseAgent
 from src.agents.tool_loop import run_tool_loop
 from src.safety.asset_policy import audit_assets
+from src.safety.tool_registry import call_tool
 from src.tools.file_ops import list_dir, read_file, run_shell, write_file
 from src.tools.game_knowledge import GODOT_3D_PLAYBOOK
 from src.tools.godot_tool import (
@@ -57,7 +58,7 @@ class GodotAgent(BaseAgent):
     def run(self, state: dict) -> dict:
         task = state.get("current_task", state["query"])
         if "build_snes_25d_game" in task:
-            msg = build_snes_25d_game.invoke({
+            msg = call_tool(build_snes_25d_game, {
                 "rom_path": r"E:\RetroBat\roms\snes\Dragon Ball Z - Hyper Dimension.zip",
                 "project_dir": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D",
                 "exe_path": r"C:\Users\guillaume\Desktop\DBZ_HyperDimension_2_5D.exe",

@@ -15,6 +15,8 @@ import numpy as np
 from langchain_core.tools import tool
 from PIL import Image
 
+from src.safety.tool_registry import call_tool
+
 _PS_CAPTURE = r'''param(
   [Parameter(Mandatory=$true)][string]$Exe,
   [Parameter(Mandatory=$true)][string]$Out,
@@ -160,7 +162,9 @@ def validate_game_render(
 ) -> dict:
     """Capture + contrôle déterministe + jugement vision. Retourne un dict structuré."""
     shot = Path(output_path)
-    capture = capture_game_window.invoke({
+    from src.safety.verifiers import run_verifiers
+
+    capture = call_tool(capture_game_window, {
         "exe_path": str(exe_path), "output_path": str(shot), "wait_seconds": int(wait_seconds),
     })
     references: list[Path] = []
@@ -192,16 +196,20 @@ def validate_game_render(
         vision.get("match") is False
         and int(vision.get("score") or 0) <= 4
     )
-    passed = bool(checks.get("passed") and not confident_mismatch)
+    verifiers = run_verifiers(str(exe_path))
+    passed = bool(checks.get("passed") and verifiers.get("passed", True) and not confident_mismatch)
     warnings: list[str] = []
     if vision.get("match") is None:
         warnings.append("jugement vision indisponible : " + str(vision.get("reasons", ""))[:200])
+    if verifiers.get("failed"):
+        warnings.append("verifiers en échec : " + ", ".join(verifiers["failed"]))
     return {
         "passed": passed,
         "warnings": warnings,
         "screenshot": str(shot),
         "capture": str(capture)[:1200],
         "checks": checks,
+        "verifiers": verifiers,
         "vision": vision,
     }
 

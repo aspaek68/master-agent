@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 
 from src.llm.router import get_llm, invoke_with_retry
+from src.safety.tool_registry import wrap_tools
 
 
 class BaseAgent(ABC):
@@ -15,7 +16,8 @@ class BaseAgent(ABC):
         self.name = name
         self.role = role
         self.system_prompt = system_prompt
-        self.tools = tools or []
+        self.tools = wrap_tools(tools or [])
+        self._raw_tools = list(tools or [])
         self.effort = effort
         self.llm = get_llm(role=role, effort=effort)
         if self.tools:
