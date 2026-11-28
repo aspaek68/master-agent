@@ -52,6 +52,17 @@ with st.sidebar:
         help="Bloque les commandes de sortie de sandbox et le tampering du journal.",
     )
     settings.monitor_block_on = st.selectbox("Sur blocage", ["helper", "team"], index=0)
+    st.caption("Long-horizon P5")
+    settings.time_reminders_enabled = st.checkbox(
+        "Rappels de temps au lead", value=True,
+        help="Le lead reçoit des ordres datés sur le tableau noir avant la fin du budget.",
+    )
+    settings.time_reminder_count = int(st.number_input(
+        "Nombre de rappels", min_value=0, max_value=32, value=12,
+    ))
+    settings.helper_idle_timeout = int(st.number_input(
+        "Helper inactif (minutes)", min_value=1, max_value=120, value=15,
+    )) * 60
     budget_kwargs = {
         "max_wall_time": wall_minutes * 60,
         "max_tokens": token_budget,
@@ -66,7 +77,9 @@ with st.sidebar:
 
 query = st.text_area("Votre requête", height=120, placeholder="Ex: Crée un jeu de serpent en Python avec tests...")
 
-tab_run, tab_timeline, tab_evidence = st.tabs(["Run", "Timeline", "Validation / Preuves"])
+tab_run, tab_timeline, tab_evidence, tab_long = st.tabs([
+    "Run", "Timeline", "Validation / Preuves", "Long-horizon",
+])
 
 image_path = None
 if uploaded is not None:
@@ -162,6 +175,34 @@ with tab_evidence:
         st.caption(f"Tableau noir indisponible : {exc}")
     st.subheader("Audit monitor (P4)")
     st.json(monitor.audit_run(thread_id))
+
+with tab_long:
+    st.subheader("Rappels, reprises et helpers inactifs (P5)")
+    st.json({
+        "reminders_sent": st.session_state.last_state.get("reminders_sent", []),
+        "last_reminder_at": st.session_state.last_state.get("last_reminder_at", 0),
+    })
+    long_events = [
+        e for e in tail_events(400)
+        if e.get("event") in ("time_reminder", "idle_reassigned",
+                              "long_run_pass", "long_run_end", "checkpoint_resumed")
+    ]
+    if long_events:
+        st.dataframe([
+            {
+                "ts": e.get("ts", ""),
+                "event": e.get("event", ""),
+                "détail": " ".join(f"{k}={v}" for k, v in e.items()
+                                   if k not in ("ts", "event", "thread_id"))[:240],
+            }
+            for e in long_events
+        ], use_container_width=True, hide_index=True)
+    else:
+        st.info("Aucun rappel ou reprise pour l'instant.")
+    st.caption(
+        "Session supervisée (hors UI) : "
+        "`python scripts/long_run.py --resume --hours 24 --pass-minutes 30`"
+    )
 
 st.divider()
 st.caption("Modèles: Groq (gratuit) + Ollama local. 100% open source. "

@@ -1,1 +1,1 @@
-"""Mode projet : cycles jusqu'à complétion, avec persistance et reprise."""
+"""Mode projet : cycles, reprise et supervision long-horizon (P5)."""

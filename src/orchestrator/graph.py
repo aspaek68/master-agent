@@ -11,6 +11,9 @@ et sous-tâches dynamiques — les helpers ne dépendent plus du lead.
 
 P4 : identité par helper, sandbox Docker dédié, classifier des appels d'outils et
 monitor hors-ligne.
+
+P5 : long-horizon — rappels de temps au lead, reprise après budget et sous-tâches
+reprises quand un helper reste inactif.
 """
 from __future__ import annotations
 
@@ -38,6 +41,7 @@ from src.agents.writer import WriterAgent
 from src.memory.structured import StructuredMemory
 from src.observability.events import emit
 from src.orchestrator.checkpoint import get_checkpointer
+from src.orchestrator.reminders import apply_time_reminders
 from src.safety import monitor
 from src.safety.context import execution_context
 from src.safety.sandbox import destroy_agent_sandboxes
@@ -78,6 +82,8 @@ class MasterState(TypedDict, total=False):
     claim_ids: list[int]
     blocked_agents: list[str]
     team_stopped: bool
+    reminders_sent: list[int]   # P5 : index des rappels déjà publiés
+    last_reminder_at: float
 
 
 AGENTS = {
@@ -128,6 +134,8 @@ def _initial_state(
         "claim_ids": [],
         "blocked_agents": [],
         "team_stopped": False,
+        "reminders_sent": [],
+        "last_reminder_at": 0.0,
         "visual_validation": {},
     }
 
@@ -321,6 +329,15 @@ def _claim_board_tasks(state: MasterState, n: int) -> list[dict]:
     if not getattr(settings, "board_enabled", True) or not thread_id:
         return []
     try:
+        # P5 : "il n'y a pas à attendre" — une revendication trop ancienne est
+        # rendue à la communauté avant que le lead ne distribue le travail.
+        released = memory.reap_idle_subtasks(thread_id)
+        if released:
+            emit("idle_reassigned", thread_id=thread_id, released=released)
+            memory.post_announcement(
+                thread_id, "lead",
+                f"{released} sous-tâche(s) reprise(s) : un helper inactif ne bloque pas l'équipe.",
+            )
         memory.sync_plan_subtasks(thread_id, state.get("plan", []) or [])
         rows = memory.open_subtasks(thread_id, n=max(1, int(n) * 3))
     except Exception:
@@ -520,6 +537,8 @@ def _run_helpers(state: MasterState, ready: list[dict], source: str) -> MasterSt
         "current_agent": "lead",
         "current_task": f"{len(ready)} helpers {source}",
         "blocked_agents": blocked,
+        "reminders_sent": list(state.get("reminders_sent", [])),
+        "last_reminder_at": float(state.get("last_reminder_at", 0) or 0),
     }
     if blocked and str(getattr(settings, "monitor_block_on", "helper")) == "team":
         merged["team_stopped"] = True
@@ -564,14 +583,20 @@ def budget_guard(state: MasterState) -> MasterState:
         reason = f"temps écoulé {elapsed:.1f}s >= {max_wall:.1f}s"
     elif tokens >= max_tokens:
         reason = f"tokens estimés {tokens} >= {max_tokens}"
+    # P5 : le lead reçoit des rappels de temps avant l'épuisement (Fable : 19).
+    reminder_update = apply_time_reminders(state, memory)
     if reason:
-        return {
+        out = {
             "budget_exceeded": True,
             "budget_reason": reason,
             "verdict": "budget",
             "final_answer": f"BUDGET_EXHAUSTED: {reason}",
         }
-    return {"budget_exceeded": False, "budget_reason": ""}
+        out.update(reminder_update)
+        return out
+    out = {"budget_exceeded": False, "budget_reason": ""}
+    out.update(reminder_update)
+    return out
 
 
 def _find_artifact_paths(state: MasterState) -> tuple[str, str]:
@@ -842,7 +867,9 @@ def graph_checkpoint_info(thread_id: str) -> dict:
 
 def _resume_overrides(max_wall_time, max_tokens, max_revisions) -> dict:
     """Reprend un run sans consommer le budget de la session précédente."""
-    out = {"resume": True, "started_at": time.time(), "budget_exceeded": False}
+    # Chaque passe d'une session long-horizon a son propre cycle de rappels.
+    out = {"resume": True, "started_at": time.time(), "budget_exceeded": False,
+           "reminders_sent": [], "last_reminder_at": 0.0}
     if max_wall_time is not None:
         out["max_wall_time"] = float(max_wall_time)
     if max_tokens is not None:

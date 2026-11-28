@@ -6,7 +6,7 @@ Plateforme multi-agents open source visant à se rapprocher des capacités de Cl
 (reasoning profond, orchestration de sous-agents, mémoire longue, vision, coding continu)
 avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender.
 
-⚠️ Écart actuel (28/11/2026) après le **P3/P4** : plan typé, budget, validation visuelle + verifiers, checkpoints SQLite avec reprise réelle, graphe de preuves, **tableau noir SQL partagé avec self-claim et arbre de sous-tâches dynamique**, timeline JSONL, routeur LLM local-first avec circuit-breaker, registre d'outils + HITL, sandbox Docker obligatoire, **conteneur dédié par helper, classifier des appels d'outils et monitor hors-ligne**. Reste un écart avec Fable 5.2 (1000+ agents, sessions de plusieurs jours, classifier LLM, contexte 1M). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
+⚠️ Écart actuel (28/11/2026) après le **P3/P4/P5** : plan typé, budget, validation visuelle + verifiers, checkpoints SQLite avec reprise réelle, graphe de preuves, **tableau noir SQL partagé avec self-claim et arbre de sous-tâches dynamique**, timeline JSONL, routeur LLM local-first avec circuit-breaker, registre d'outils + HITL, sandbox Docker obligatoire, **conteneur dédié par helper, classifier des appels d'outils et monitor hors-ligne**, et **sessions long-horizon avec rappels de temps, reprise automatique et réorientation des helpers inactifs**. Reste un écart avec Fable 5.2 (1000+ agents, classifier LLM, contexte 1M, noyau verrouillé). Comparaison et feuille de route : [`docs/ARCHITECTURE_ROADMAP.md`](docs/ARCHITECTURE_ROADMAP.md).
 
 ## Stack
 - LLM local : Ollama (DeepSeek-R1, Qwen 3.8, Gemma 4 vision)
@@ -47,6 +47,12 @@ avec des outils 100 % gratuits : Ollama, LangGraph, Groq, SQLite, Godot, Blender
 - **Classifier temps réel** : chaque appel d'outil est vérifié avant exécution (`src/safety/monitor.py`) : tentative `sudo`, `--privileged`, montage racine, contournement du HITL, tampering du journal/checkpoints, réseau, SQL destructif. Un blocage lève `ToolBlocked`, retire le helper (`monitor_block_on=helper`) ou arrête l'équipe (`team`).
 - **Monitor hors-ligne** : `monitor.audit_run(thread_id)` relit `data/events.jsonl` et résume blocs, refus HITL et erreurs de nœud.
 
+## Orchestration P5 — long-horizon
+- **Rappels de temps au lead** : avant la fin du budget, des ordres datés sont publiés sur `announce` et journalisés (`time_reminder`), comme les 19 rappels du harness Fable. `TIME_REMINDER_COUNT=0` les désactive ; les rappels déjà envoyés sont persistés dans le checkpoint.
+- **Reprise automatique par passe** : `python scripts/long_run.py --resume --hours 24 --pass-minutes 30` relance le même `thread_id` après chaque arrêt budgétaire, jusqu'à complétion, absence de progrès ou date limite. Le superviseur n'invente pas de progrès : il s'arrête sur `aucun progrès détecté`.
+- **Helpers inactifs réorientés** : une sous-tâche revendiquée depuis `HELPER_IDLE_TIMEOUT` secondes sans résultat redevient `open` et l'annonce est publiée (`idle_reassigned`). Personne n'attend un helper disparu.
+- Le superviseur reste opt-in (`LONG_RUN_AUTO_RESUME=false`) et n'utilise aucun service cloud supplémentaire.
+
 Reprendre un run ou un projet :
 
 ```python
@@ -55,6 +61,15 @@ run_master("reprends le jeu", thread_id="dbz_2_5d_test", resume=True)
 
 from src.project.runner import run_project
 run_project(objective="reproduire le jeu", resume=True)
+
+# Session long-horizon (plusieurs passes, même thread_id)
+from src.project.supervisor import supervise_project
+supervise_project("reproduire le jeu", resume=True, max_hours=24, pass_minutes=30)
+```
+
+```bash
+python scripts/long_run.py --list --working-dir .
+python scripts/long_run.py "reproduire le jeu" --resume --hours 24 --pass-minutes 30
 ```
 
 ## Installation

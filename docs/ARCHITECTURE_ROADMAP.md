@@ -56,14 +56,14 @@ Le P0 complet est en place dans le code :
 
 Tests P1 (`tests/test_p1_architecture.py`) : 8 contrats sans LLM ni réseau. Suite totale : **40 tests passés**.
 
-## Écart restant avec Fable (après P4)
+## Écart restant avec Fable (après P5)
 
 | Axe | Fable 5.2 | Master Agent après P4 |
 |---|---|---|
 | Orchestration | Lead auto-organise 1000+ sous-agents, rôles dynamiques | Tableau noir SQL, self-claim atomique, arbre de sous-tâches, 6 helpers locaux en parallèle |
-| Long-horizon | Sessions de plusieurs heures/jours, checkpoints persistants | Checkpoints SQLite + reprise par `thread_id` ; budget 30 min et 2 révisions par défaut (reprise auto et rappels de temps à faire) |
+| Long-horizon | Sessions de plusieurs heures/jours, checkpoints persistants | Checkpoints SQLite + reprise par `thread_id` ; superviseur par passes (P5), rappels de temps au lead, helpers inactifs réorientés ; plafond 24 h par défaut |
 | Mémoire partagée | Graphe de preuves, contexte 1M, preserved thinking | SQLite + VectorStore + RAG + `claims` + `announce/notes/subtasks/landed` |
-| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + verifiers audio/code/scène + 61 tests unitaires |
+| Validation | Tests, revue, vérification formelle, verifiers dédiés | Reviewer LLM + validation visuelle obligatoire + verifiers audio/code/scène + 71 tests unitaires (dont 10 contrats P5) |
 | Observabilité | Traçage de chaque décision | Journal JSONL de chaque nœud/outil + timeline Streamlit + audit hors-ligne |
 | Sécurité | Classifiers LLM, audits sandbox-escape, noyau verrouillé | Classifier local déterministe, monitor hors-ligne, Docker par helper sans réseau, HITL, `strict=True` ; classifier LLM et noyau verrouillé à faire |
 
@@ -105,17 +105,32 @@ Tests P3 (`tests/test_p3_p4_autonomy.py`) : contrats sans LLM ni Docker — seed
 
 Tests P4 (`tests/test_p3_p4_autonomy.py`) : classifier, `ToolBlocked` tracé, identité dans l'audit, helper bloqué retiré, conteneur créé sans réseau puis détruit (Docker simulé), audit hors-ligne. Suite totale : **61 tests passés**.
 
+## P5 — IMPLÉMENTÉ (long-horizon)
+
+1. **Rappels de temps au lead** (`src/orchestrator/reminders.py`, `src/orchestrator/graph.py`)
+   - Le harness Fable envoyait 19 rappels au lead pour l'empêcher d'abandonner trop tôt. Ici, `budget_guard` calcule des seuils déterministes (`TIME_REMINDER_COUNT`, 12 par défaut), publie un ordre `[RAPPEL i/n]` dans `announce`, ajoute un `time_reminder` au journal et conserve les index dans `reminders_sent` : un checkpoint rejoué ne double pas le rappel. `TIME_REMINDER_COUNT=0` désactive la fonction.
+   - `_resume_overrides` repart avec un cycle de rappels neuf à chaque passe, exactement comme une session Fable reprise avec un budget supplémentaire.
+2. **Helpers inactifs réorientés** (`src/memory/structured.py`, `graph.py`)
+   - Nouvelle colonne `claimed_at` (migration douce des bases P3/P4) et `reap_idle_subtasks()` : une sous-tâche revendiquée depuis `HELPER_IDLE_TIMEOUT` (15 min par défaut) sans résultat redevient `open`. `_claim_board_tasks()` libère avant de distribuer, publie `idle_reassigned` et annonce « il n'y a pas à attendre » — le comportement observé chez Fable quand le lead dit « no reason to idle ».
+3. **Session supervisée** (`src/project/supervisor.py`, `scripts/long_run.py`)
+   - `supervise_project()` enchaîne les passes sur le même `thread_id` avec un budget neuf, en incrémentant le plafond de cycles pour qu'une passe = un cycle. Arrêt sur `terminé`, `aucun progrès détecté`, raison non budgétaire, nombre de passes ou `LONG_RUN_MAX_HOURS`.
+   - `python scripts/long_run.py --list` liste `.master/projects/*.json` ; `--resume --hours 24 --pass-minutes 30` lance la session. `LONG_RUN_AUTO_RESUME=false` par défaut : la reprise automatique reste opt-in.
+   - UI : onglet « Long-horizon » (rappels, reprises, helpers réorientés) et réglages des rappels / du délai d'inactivité.
+
+Tests P5 (`tests/test_p5_long_horizon.py`) : seuils dédupliqués, désactivation, publication sur le tableau noir et dans le journal, remise à zéro sur reprise, revendication inactive libérée, lead qui réassigne, superviseur qui relance un arrêt budgétaire puis s'arrête sur complétion / absence de progrès / date limite, CLI `--list`. La suite reste sans LLM, réseau ni Docker.
+
 ## Ce que je ne promets pas
 
 - Égaler Fable en raisonnement brut : aucun modèle open-weight gratuit ne le fait en 2026 (meilleur open ~70/100 contre 93,2).
 - 1000 agents sur la machine : objectif réaliste ≈ une dizaine d'agents bien coordonnés, avec reprise et validation.
 - Remplacer la ROM fournie par des assets générés : l'utilisateur a demandé les vrais sprites de la ROM.
 
-## Vérification P0 + P1 + P2 + P3 + P4
+## Vérification P0 + P1 + P2 + P3 + P4 + P5
 
 ```bash
 python -m pytest -q
 python scripts/run_full_game_test.py
+python scripts/long_run.py --list --working-dir .
 ```
 
-La seconde commande relance les agents dans `%TEMP%\dbz_2_5d_smoke\` (livrable du bureau épargné) et doit afficher `visual_validation.status = "ok"` dans le rapport. `--live` régénère volontairement le bureau ; comme la capture Mesen choisit la plus grande frame de combat, l'EXE n'est pas bit-à-bit reproductible.
+La seconde commande relance les agents dans `%TEMP%\dbz_2_5d_smoke\` et doit afficher `visual_validation.status = "ok"` dans le rapport. Pour garantir que le livrable du bureau n'est jamais écrasé, le smoke utilise un `thread_id` unique (tableau noir/checkpoint neufs) et pose `DBZ_SMOKE_PROJECT`/`DBZ_SMOKE_EXE` : `build_snes_25d_game` force alors ces chemins, même si l'agent LLM ignore ceux de la requête. `--live` régénère volontairement le bureau ; comme la capture Mesen choisit la plus grande frame de combat, l'EXE n'est pas bit-à-bit reproductible. La troisième commande vérifie que les projets à reprendre sont bien visibles par le superviseur P5.

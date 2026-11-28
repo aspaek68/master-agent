@@ -8,6 +8,7 @@ les fichiers du bureau.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -33,6 +34,10 @@ else:
     smoke_root.mkdir(parents=True, exist_ok=True)
     PROJECT = smoke_root / "project"
     EXE = smoke_root / "DBZ_Smoke.exe"
+    # Hardening : même si un agent LLM ignore les chemins de la requête,
+    # build_snes_25d_game est forcé d'écrire dans le dossier temporaire.
+    os.environ["DBZ_SMOKE_PROJECT"] = str(PROJECT)
+    os.environ["DBZ_SMOKE_EXE"] = str(EXE)
 LOG = Path(r"C:\Users\guillaume\AppData\Local\Temp\opencode\dbz_full_run.log")
 TIMINGS = Path(r"C:\Users\guillaume\AppData\Local\Temp\opencode\dbz_timings.json")
 
@@ -78,7 +83,12 @@ def main() -> int:
         from src.orchestrator.graph import run_master_stream
 
         last_event = started
-        for node, update in run_master_stream(QUERY, thread_id="dbz_2_5d_test"):
+        # Un thread unique par run : le tableau noir et le checkpoint SQLite
+        # persistent en local. Réutiliser un thread déjà terminé ferait voir les
+        # sous-tâches comme `done`, donc aucune exécution et une validation
+        # `skipped` suivie d'un fallback — ce qui masque le vrai comportement.
+        smoke_thread = f"dbz_2_5d_test_{int(started)}"
+        for node, update in run_master_stream(QUERY, thread_id=smoke_thread):
             now = time.time()
             # run_master_stream rend la main APRÈS chaque nœud : l'écart entre deux
             # rendus correspond à la durée du nœud rendu (le premier inclut l'init).

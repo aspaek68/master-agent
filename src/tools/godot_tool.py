@@ -550,6 +550,16 @@ def build_snes_25d_game(
     from src.tools.emulation_capture_tool import capture_snes_emulation_assets
     from src.tools.upscale_tool import upscale_image
 
+    # Mode test (run_full_game_test.py sans --live) : un agent LLM peut ignorer
+    # les chemins de la requête et réécrire le livrable du bureau. Les variables
+    # d'environnement ci-dessous sont la source de vérité et neutralisent ce
+    # risque : le test ne touche jamais le prototype validé.
+    smoke_project = os.environ.get("DBZ_SMOKE_PROJECT")
+    smoke_exe = os.environ.get("DBZ_SMOKE_EXE")
+    if smoke_project and smoke_exe:
+        project_dir = smoke_project
+        exe_path = smoke_exe
+
     project = Path(project_dir)
     exe = Path(exe_path)
     project.mkdir(parents=True, exist_ok=True)

@@ -60,6 +60,14 @@ class Settings(BaseSettings):
     monitor_enabled: bool = True        # classifier local sur chaque appel d'outil
     monitor_block_on: str = "helper"    # "helper" = on retire l'agent, "team" = on arrête tout
 
+    # Orchestration P5 : long-horizon (rappels de temps, reprise, helpers inactifs)
+    time_reminders_enabled: bool = True  # le lead reçoit des rappels pendant le run
+    time_reminder_count: int = 12        # Fable en a envoyé 19 ; 0 désactive
+    helper_idle_timeout: int = 900       # secondes avant reprise d'une sous-tâche non rendue
+    long_run_auto_resume: bool = False   # opt-in : le superviseur relance après budget
+    long_run_max_hours: float = 24.0     # plafond d'une session supervisée
+    long_run_pass_minutes: int = 30      # budget d'une passe dans la session supervisée
+
     # Routeur LLM P2 (local-first, cache de santé, circuit-breaker)
     llm_local_first: bool = True          # False = ancien ordre cloud-first
     llm_provider_order: list[str] = ["ollama", "jan", "lmstudio", "groq", "deepseek", "openrouter", "requesty", "huggingface"]

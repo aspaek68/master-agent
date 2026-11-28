@@ -77,6 +77,18 @@ class StructuredMemory:
             thread_id TEXT, task_ref TEXT, agent TEXT, summary TEXT, artifact TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )""")
+        # P5 : une sous-tâche revendiquée mais pas rendue peut être reprise par
+        # un autre helper. Migration douce pour les bases créées en P3/P4.
+        cols = {row[1] for row in self._fetchall("PRAGMA table_info(subtasks)", ())}
+        if "claimed_at" not in cols:
+            try:
+                self._execute("ALTER TABLE subtasks ADD COLUMN claimed_at TIMESTAMP")
+                self._execute(
+                    """UPDATE subtasks SET claimed_at=created_at
+                       WHERE claimed_by IS NOT NULL AND claimed_by<>'' AND claimed_at IS NULL"""
+                )
+            except sqlite3.OperationalError:
+                pass
         self._commit()
 
     # ---- Accès SQLite sérialisé ----
@@ -387,7 +399,8 @@ class StructuredMemory:
         """Revendication atomique : un seul helper gagne, même en parallèle."""
         with self._lock:
             cur = self.conn.execute(
-                """UPDATE subtasks SET claimed_by=?, attempts=attempts+1
+                """UPDATE subtasks SET claimed_by=?, claimed_at=CURRENT_TIMESTAMP,
+                          attempts=attempts+1
                    WHERE id=? AND status='open' AND (claimed_by='' OR claimed_by IS NULL)""",
                 (str(worker)[:100], int(sid)),
             )
@@ -395,6 +408,27 @@ class StructuredMemory:
             if ok:
                 self.conn.commit()
         return ok
+
+    def reap_idle_subtasks(self, thread_id: str, timeout_s: int | None = None) -> int:
+        """Libère les revendications trop anciennes ("il n'y a pas à attendre").
+
+        Le helper peut avoir été tué, bloqué ou simplement oublié de rendre sa
+        sous-tâche : elle redevient visible pour les autres helpers du thread.
+        """
+        timeout = max(1, int(timeout_s if timeout_s is not None
+                             else getattr(settings, "helper_idle_timeout", 900)))
+        with self._lock:
+            cur = self.conn.execute(
+                """UPDATE subtasks SET claimed_by=''
+                   WHERE thread_id=? AND status='open'
+                     AND claimed_by IS NOT NULL AND claimed_by<>''
+                     AND claimed_at < datetime('now', ?)""",
+                (str(thread_id), f"-{timeout} seconds"),
+            )
+            released = int(cur.rowcount)
+            if released:
+                self.conn.commit()
+        return released
 
     def complete_subtask(
         self, sid: int, worker: str, summary: str = "", artifact: str = "", ok: bool = True
