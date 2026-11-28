@@ -43,8 +43,7 @@ def main() -> int:
     agent_times: dict[str, float] = {}
     results: list[str] = []
 
-    def record(node: str, update, t0: float) -> None:
-        dt = time.time() - t0
+    def record(node: str, update, dt: float) -> None:
         events.append({"node": node, "seconds": round(dt, 2)})
         if node == "execute" and isinstance(update, dict):
             agent = str(update.get("current_agent", "inconnu"))
@@ -56,9 +55,13 @@ def main() -> int:
     try:
         from src.orchestrator.graph import run_master_stream
 
+        last_event = started
         for node, update in run_master_stream(QUERY, thread_id="dbz_2_5d_test"):
-            t0 = time.time()
-            record(node, update, t0)
+            now = time.time()
+            # run_master_stream rend la main APRÈS chaque nœud : l'écart entre deux
+            # rendus correspond à la durée du nœud rendu (le premier inclut l'init).
+            record(node, update, now - last_event)
+            last_event = now
             with LOG.open("a", encoding="utf-8") as f:
                 f.write(f"\n=== {node} ({events[-1]['seconds']}s) ===\n")
                 f.write(str(update)[:6000])
@@ -82,7 +85,7 @@ def main() -> int:
             }))
         except Exception:
             fallback = "ERREUR FALLBACK:\n" + traceback.format_exc()
-        record("fallback_builder", fallback, t0)
+        record("fallback_builder", fallback, time.time() - t0)
         with LOG.open("a", encoding="utf-8") as f:
             f.write("\n=== FALLBACK ===\n" + fallback[:8000])
 
