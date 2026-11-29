@@ -14,6 +14,10 @@ import time
 from config.settings import settings
 from src.llm.health import cached_health, cached_models, is_open, record_success
 
+CLOUD_PROVIDERS = frozenset({
+    "groq", "deepseek", "openrouter", "requesty", "huggingface",
+})
+
 
 def make_ollama(model: str, temperature: float = 0.7, num_ctx: int = 8192, timeout: float | None = None):
     from langchain_ollama import ChatOllama
@@ -67,6 +71,10 @@ def _local_models(provider: str) -> tuple[str, list[str]]:
 
 def _provider_available(name: str, effort: str, role: str) -> bool:
     if is_open(name):
+        return False
+    # Offline-first : les clés déjà présentes dans .env ne suffisent pas ;
+    # OFFLINE_ONLY=false est un opt-in explicite pour autoriser le cloud.
+    if getattr(settings, "offline_only", True) and name in CLOUD_PROVIDERS:
         return False
     if name == "groq":
         return bool(settings.groq_api_key) and effort in ("high", "xhigh", "max") and role in ("brain", "coder")

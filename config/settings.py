@@ -96,7 +96,12 @@ class Settings(BaseSettings):
 
     # Routeur LLM P2 (local-first, cache de santé, circuit-breaker)
     llm_local_first: bool = True          # False = ancien ordre cloud-first
+    # Offline-first : aucune clé requise, aucun provider cloud tant que l'utilisateur
+    # n'a pas explicitement opt-in (même si une clé est présente dans le .env).
+    offline_only: bool = True
     llm_provider_order: list[str] = ["ollama", "jan", "lmstudio", "groq", "deepseek", "openrouter", "requesty", "huggingface"]
+    # Modèles Ollama considérés comme nécessaires par `doctor --provision`.
+    provision_models: list[str] = ["llama3.2:3b", "nomic-embed-text"]
     health_cache_ttl: int = 120           # secondes entre deux sondes du même provider
     llm_probe_timeout: float = 2.0
     circuit_breaker_threshold: int = 3   # échecs avant ouverture du circuit

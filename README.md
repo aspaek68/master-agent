@@ -90,14 +90,46 @@ python scripts/long_run.py --list --working-dir .
 python scripts/long_run.py "reproduire le jeu" --resume --hours 24 --pass-minutes 30
 ```
 
-## Installation
+## P9 — portable / offline-first / autonomie
+
+### Phase portable
+`python scripts/build_portable.py --zip` produit `dist/MasterAgentPortable/` (ou le dossier choisi) :
+- `runtime/` : Python 3.15 embarqué + dépendances (aucun Python système, aucun pip) ;
+- `app/` : code, config, scripts, docs et `.env` **sans clé** ;
+- `tools/` : Godot, Mesen, Real-ESRGAN, PSXPackager ;
+- **3 lanceurs** : `UI.cmd` (Streamlit), `CLI.cmd` (CLI interactive), `Doctor.cmd` (diagnostic / provisioning).
+
+Test réel sans Python système :
+```bash
+python scripts/test_portable_launchers.py
+```
+Le script vide `PATH` de tout Python et exécute les trois `.cmd` : doctor JSON, CLI `--help`, UI `--check` (health HTTP). Refuse d'écraser un dossier qui n'est pas un bundle portables (`MANIFEST_NAME`).
+
+### Phase offline-first
+- `OFFLINE_ONLY=true` par défaut : **aucun provider cloud, aucune clé requise**, même si des clés sont présentes dans `.env`. `OFFLINE_ONLY=false` est un opt-in explicite (`OFFLINE_ONLY`, settings `offline_only`).
+- `python main.py --doctor` (ou `Doctor.cmd --json`) vérifie Python, modules, Ollama + modèles, outils et clés (valeurs jamais affichées).
+- `python main.py --provision` (ou `Doctor.cmd --provision`) crée un `.env` sans clé et tire uniquement les modèles Ollama libres manquants.
+
+```bash
+python main.py --doctor
+python main.py --doctor --json
+python main.py --provision
+```
+
+### Phase autonomie
+- **Planificateur dynamique** (`src/orchestrator/dynamic_planner.py`) : réparation visuelle et artifacts manquants ajoutés au plan à partir des preuves, sans appel LLM.
+- **Validation visuelle** : déterministe et décisionnaire ; le juge vision reste optionnel.
+- **Assets légaux** : chaque ZIP ingéré écrit `assets_manifest.json` (source, SHA-256, licence `unknown`, `local_only=true`) ; `asset_policy.strict=True` bloque toujours la distribution.
+- **UI native** : `python main.py --native` (Tkinter, stdlib) — requête, ZIP, budgets, log de streaming, sans navigateur.
+
+## Installation (mode libre, zéro clé)
 ```bash
 pip install -r requirements.txt
-ollama pull qwen3.8:27b
-ollama pull gemma4:26b
-ollama pull nomic-embed-text
-streamlit run src/ui/app.py
+python main.py --provision          # installe les modèles Ollama libres
+python main.py --doctor             # vérifie l'installation
+python main.py --ui                 # ou --native
 ```
+`OFFLINE_ONLY=false` seulement si tu veux autoriser Groq/OpenRouter/etc. avec tes clés.
 
 Outils externes (déjà installés sur cette machine, chemins configurables dans `.env`) :
 - `tools/godot.exe` — Godot 4.7.2

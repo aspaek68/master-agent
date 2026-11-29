@@ -1,10 +1,18 @@
 # Feuille de route architecture — se rapprocher de Claude Fable 5.2
 
-Statut au 28/11/2026. Ce document compare notre architecture à celle de Fable 5.2
+Statut au 29/11/2026 (P9 : bundle portable, offline-first, autonomie). Ce document compare notre architecture à celle de Fable 5.2
 (annonce officielle : <https://www.anthropic.com/claude-fable-and-mythos-5-2>,
 orchestration multi-agent : <https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration>,
 retour d'expérience 1000 agents : <https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/>)
 et liste des améliorations concrètes, sans changer de modèle LLM.
+
+## P9 — IMPLÉMENTÉ (portable, offline-first, autonomie)
+
+1. **Bundle portable** (`scripts/build_portable.py`) : Python embarqué, `app/`, `tools/`, `.env` sans clé et 3 lanceurs (UI, CLI, Doctor). `scripts/test_portable_launchers.py` exécute les 3 avec un `PATH` sans Python système et valide doctor JSON, CLI `--help`, UI health.
+2. **Offline-first** (`config/settings.py`, `src/llm/router.py`, `src/doctor.py`) : `OFFLINE_ONLY=true` ignorera tous les providers cloud même si des clés existent ; `--doctor` et `--provision` remplacent l'ancien `--doctor` limité aux serveurs LLM.
+3. **Autonomie** (`src/orchestrator/dynamic_planner.py`, `src/ui/native_app.py`, `src/safety/asset_ledger.py`) : replanning déterministe à partir des preuves, UI native Tkinter sans navigateur, registre de provenance des assets (`assets_manifest.json`, SHA-256, non distribuable par défaut).
+
+Limites conservées : pas de classifier LLM temps réel, pas de noyau verrouillé, pas de contexte 1M, pas de 1000 agents locaux.
 
 ## P0 — IMPLÉMENTÉ
 

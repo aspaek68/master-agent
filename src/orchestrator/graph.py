@@ -778,30 +778,19 @@ def validate(state: MasterState) -> MasterState:
         )
     except Exception:
         pass
-    update = {"visual_validation": {"status": "ok" if result["passed"] else "failed", **result}}
+    # P9 : la réparation est décidée par le planificateur dynamique déterministe,
+    # à partir des preuves de validation (plus de bloc ad-hoc dans le nœud).
+    from src.orchestrator.dynamic_planner import adapt_plan
+
+    decision = adapt_plan(state, reasons=reasons, project_path=project_path,
+                          exe=exe, add_repair=not result["passed"])
+    status = "ok" if result["passed"] else "failed"
     if not result["passed"]:
-        max_rev = int(state.get("max_revisions", settings.budget_max_revisions))
-        revisions = int(state.get("revisions", 0))
-        if revisions < max_rev:
-            plan_list = list(state.get("plan", []))
-            new_id = max([t.get("id", 0) for t in plan_list] or [0]) + 1
-            repair = {
-                "id": new_id,
-                "task": (
-                    "Corriger le rendu visuel signalé par la validation : " + reasons + ". "
-                    "Vérifier que build_snes_25d_game utilise les vrais sprites SNES de "
-                    f"{project_path} et réexporter {exe}."
-                ),
-                "agent": "godot",
-                "depends_on": [],
-                "expected_artifacts": [exe],
-            }
-            update["plan"] = plan_list + [repair]
-            update["revisions"] = revisions + 1
-            update["visual_validation"]["status"] = "repair_scheduled"
-        else:
-            update["verdict"] = "revise"
-            update["review"] = "Validation visuelle échouée: " + reasons
+        status = decision.get("visual_validation", {}).get("status", status)
+    update = {"visual_validation": {"status": status, **result}}
+    for key, value in decision.items():
+        if key != "visual_validation":
+            update[key] = value
     update.update(_add_usage(state, update))
     return update
 

@@ -26,6 +26,7 @@ from langchain_core.tools import tool
 
 from config.settings import settings
 from src.observability.events import emit
+from src.safety.asset_ledger import write_ledger
 
 # Extensions qui rendent le contenu non distribuable. Avertissement seulement.
 SENSITIVE_SUFFIXES = {
@@ -202,6 +203,14 @@ def ingest_zip(source: str, dest: str = "") -> dict:
     if skipped:
         warnings.append(f"{len(skipped)} entrée(s) ignorée(s) pour raison technique.")
 
+    # P9 : traçage de provenance. Aucun jugement de licence ici : l'asset est
+    # enregistré comme « prototype local » et le strict reste la porte de sortie.
+    ledger_path = ""
+    try:
+        ledger_path = str(write_ledger(out, str(src), files, license_name="unknown", local_only=True))
+    except OSError:
+        pass
+
     emit("zip_ingested", thread_id="", source=src.name, files=len(files),
          bytes=total, warnings=len(warnings), license_checked=False)
     return {
@@ -215,6 +224,7 @@ def ingest_zip(source: str, dest: str = "") -> dict:
         "skipped": skipped[:50],
         "sensitive": sensitive[:50],
         "notice": notice,
+        "ledger": ledger_path,
         "license_checked": False,
     }
 
