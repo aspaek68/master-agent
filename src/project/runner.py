@@ -1,7 +1,7 @@
 """Exécution d'un projet en cycles, avec reprise réelle au checkpoint (P1)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from src.orchestrator.checkpoint import has_checkpoint
 from src.orchestrator.graph import graph_checkpoint_info, run_master
@@ -12,7 +12,7 @@ MAX_NO_PROGRESS = 2
 
 
 def _now() -> str:
-    return datetime.utcnow().isoformat()
+    return datetime.now(timezone.utc).isoformat()
 
 
 def run_project(

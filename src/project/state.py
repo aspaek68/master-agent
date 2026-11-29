@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -88,7 +88,7 @@ def state_path(working_dir: str, objective: str) -> Path:
 
 
 def save_state(working_dir: str, state: ProjectState):
-    state.updated_at = datetime.utcnow().isoformat()
+    state.updated_at = datetime.now(timezone.utc).isoformat()
     path = state_path(working_dir, state.objective)
     path.write_text(json.dumps(state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
 

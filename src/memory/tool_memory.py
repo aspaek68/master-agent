@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +46,7 @@ class ToolMemory:
             "description": description,
             "tags": tags,
             "category": category,
-            "learned_at": datetime.utcnow().isoformat(),
+            "learned_at": datetime.now(timezone.utc).isoformat(),
             "uses": 0,
         }
         self.notes.append(note)
