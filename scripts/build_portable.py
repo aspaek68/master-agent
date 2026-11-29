@@ -24,7 +24,7 @@ DEFAULT_OUTPUT = ROOT / "dist" / "MasterAgentPortable"
 MANIFEST_NAME = ".portable-manifest.json"
 
 APP_FILES = (
-    "main.py", "launch.py", "requirements.txt", ".env.example",
+    "main.py", "launch.py", "requirements.txt", ".env.example", "pytest.ini",
     "README.md", "LICENSE", "VERSION", "Dockerfile", "docker-compose.yml",
 )
 APP_DIRS = ("src", "config", "scripts", "docs")
